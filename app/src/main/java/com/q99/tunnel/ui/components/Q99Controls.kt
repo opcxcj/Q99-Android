@@ -85,6 +85,7 @@ fun SectionHeader(text: String) {
 fun Q99Card(
     modifier: Modifier = Modifier,
     padding: Dp = 14.dp,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = Q99Theme.colors
@@ -95,6 +96,7 @@ fun Q99Card(
             .background(c.surface)
             .border(1.dp, c.border, RoundedCornerShape(12.dp))
             .padding(padding),
+        verticalArrangement = verticalArrangement,
         content = content
     )
 }
