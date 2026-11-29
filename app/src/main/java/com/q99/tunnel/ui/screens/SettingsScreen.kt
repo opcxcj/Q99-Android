@@ -15,11 +15,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -27,11 +34,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.q99.tunnel.BuildConfig
 import com.q99.tunnel.models.AetherProtocol
 import com.q99.tunnel.models.AppColorTheme
 import com.q99.tunnel.models.ConnectionState
@@ -49,7 +58,7 @@ import com.q99.tunnel.ui.components.Q99SwitchRow
 import com.q99.tunnel.ui.components.Q99TextField
 import com.q99.tunnel.ui.components.SectionHeader
 import com.q99.tunnel.ui.theme.Q99Theme
-import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.delay
 
 private data class CountryOption(val code: String, val label: String)
 
@@ -103,6 +112,7 @@ fun SettingsScreen(
     state: ConnectionState,
     logs: String,
     scrollState: ScrollState,
+    scrollToLogsTrigger: Int,
     onUpdate: ((Q99Settings) -> Q99Settings) -> Unit,
     onClearAetherCache: () -> Int,
     onResetTorCache: () -> Boolean
@@ -110,7 +120,15 @@ fun SettingsScreen(
     val c = Q99Theme.colors
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     val unlocked = state == ConnectionState.Disconnected
+
+    LaunchedEffect(scrollToLogsTrigger) {
+        if (scrollToLogsTrigger > 0) {
+            delay(80)
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -201,7 +219,6 @@ fun SettingsScreen(
             modifier = Modifier.alpha(if (unlocked) 1f else 0.58f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Connection Mode
             Column {
                 SectionHeader("Connection Mode")
                 Q99Card {
@@ -216,7 +233,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Aether Core Settings
             Column {
                 SectionHeader("Aether Core Settings")
                 Q99Card {
@@ -324,10 +340,10 @@ fun SettingsScreen(
                             Q99TextField("MIM Inner", settings.mimInnerPeer, { v -> onUpdate { it.copy(mimInnerPeer = v) } }, unlocked, modifier = Modifier.weight(1f))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Q99TextField("Keepalive", settings.wgKeepaliveSecs.toString(), { v -> onUpdate { it.copy(wgKeepaliveSecs = v.toIntOrNull() ?: 5) } }, unlocked, modifier = Modifier.weight(1f))
-                            Q99TextField("Startup(s)", settings.masqueStartupSecs.toString(), { v -> onUpdate { it.copy(masqueStartupSecs = v.toIntOrNull() ?: 30) } }, unlocked, modifier = Modifier.weight(1f))
-                            Q99TextField("Valid(s)", settings.validateSecs.toString(), { v -> onUpdate { it.copy(validateSecs = v.toIntOrNull() ?: 10) } }, unlocked, modifier = Modifier.weight(1f))
-                            Q99TextField("Reconn(s)", settings.reconnectSecs.toString(), { v -> onUpdate { it.copy(reconnectSecs = v.toIntOrNull() ?: 2) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99IntField("Keepalive", settings.wgKeepaliveSecs, { n -> onUpdate { it.copy(wgKeepaliveSecs = n) } }, unlocked, Modifier.weight(1f))
+                            Q99IntField("Startup(s)", settings.masqueStartupSecs, { n -> onUpdate { it.copy(masqueStartupSecs = n) } }, unlocked, Modifier.weight(1f))
+                            Q99IntField("Valid(s)", settings.validateSecs, { n -> onUpdate { it.copy(validateSecs = n) } }, unlocked, Modifier.weight(1f))
+                            Q99IntField("Reconn(s)", settings.reconnectSecs, { n -> onUpdate { it.copy(reconnectSecs = n) } }, unlocked, Modifier.weight(1f))
                         }
                     }
 
@@ -392,7 +408,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Psiphon & Tor
             Column {
                 SectionHeader("Psiphon & Official Tor Options")
                 Q99Card {
@@ -456,7 +471,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Security & Leak Protection
             Column {
                 SectionHeader("Security & Leak Protection")
                 Q99Card {
@@ -472,6 +486,71 @@ fun SettingsScreen(
                         enabled = unlocked,
                         onCheckedChange = { v -> onUpdate { it.copy(blockIpv6Traffic = v) } }
                     )
+                }
+            }
+        }
+
+        // About Section
+        Column {
+            SectionHeader("About")
+            Q99Card {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Q99 Android",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME} · GPL-3.0",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.textSecondary
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Open-source Android VPN client for Aether, Tor, and Psiphon with TUN routing and DNS/IPv6 leak protection.",
+                    fontSize = 11.5.sp,
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+                Q99Button(
+                    text = "GitHub: github.com/opcxcj/Q99-Android",
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        try {
+                            uriHandler.openUri("https://github.com/opcxcj/Q99-Android")
+                        } catch (_: Exception) {
+                        }
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = c.border, thickness = 1.dp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Cores & Powered By",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.textPrimary
+                )
+                Spacer(Modifier.height(6.dp))
+                AboutCoreRow("Aether (MASQUE / WG / Gool)", "github.com/CluvexStudio/Aether") {
+                    try { uriHandler.openUri("https://github.com/CluvexStudio/Aether") } catch (_: Exception) {}
+                }
+                AboutCoreRow("Tor & Lyrebird PT", "torproject.org · guardianproject.info") {
+                    try { uriHandler.openUri("https://www.torproject.org") } catch (_: Exception) {}
+                }
+                AboutCoreRow("Psiphon Tunnel Core", "github.com/Psiphon-Labs/psiphon-tunnel-core") {
+                    try { uriHandler.openUri("https://github.com/Psiphon-Labs/psiphon-tunnel-core") } catch (_: Exception) {}
+                }
+                AboutCoreRow("hev-socks5-tunnel", "github.com/heiher/hev-socks5-tunnel") {
+                    try { uriHandler.openUri("https://github.com/heiher/hev-socks5-tunnel") } catch (_: Exception) {}
                 }
             }
         }
@@ -533,6 +612,54 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Q99IntField(
+    label: String,
+    value: Int,
+    onValidInt: (Int) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    Q99TextField(
+        label = label,
+        value = text,
+        enabled = enabled,
+        modifier = modifier,
+        onValueChange = { raw ->
+            val digits = raw.filter { it.isDigit() }
+            text = digits
+            digits.toIntOrNull()?.takeIf { it > 0 }?.let(onValidInt)
+        }
+    )
+}
+
+@Composable
+private fun AboutCoreRow(name: String, repo: String, onClick: () -> Unit) {
+    val c = Q99Theme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 5.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = name,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = repo,
+            fontSize = 10.5.sp,
+            color = c.accent
+        )
     }
 }
 
