@@ -13,7 +13,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.q99.tunnel.MainActivity
 import com.q99.tunnel.R
-import com.q99.tunnel.models.ConnectionState
 import com.q99.tunnel.models.Q99Settings
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.CancellationException
@@ -37,16 +36,18 @@ class Q99VpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_STOP -> {
-                stopVpnAndService()
-                return START_NOT_STICKY
-            }
-            ACTION_START -> {
-                val cfg = TunnelRuntime.settingsStore.load()
-                startForeground(NOTIFICATION_ID, buildNotification("Connecting...", cfg.getActiveProfileTitle()))
-                startVpn(cfg)
-            }
+        val action = intent?.action
+        if (action == ACTION_STOP) {
+            stopVpnAndService()
+            return START_NOT_STICKY
+        }
+
+        // پشتیبانی از ACTION_START و همچنین Always-on VPN سیستم (intent == null یا SERVICE_INTERFACE)
+        if (action == ACTION_START || action == null || action == SERVICE_INTERFACE) {
+            val cfg = TunnelRuntime.settingsStore.load()
+            startForeground(NOTIFICATION_ID, buildNotification("Connecting...", cfg.getActiveProfileTitle()))
+            Q99TileService.requestUpdate(this)
+            startVpn(cfg)
         }
         return START_NOT_STICKY
     }
@@ -75,10 +76,12 @@ class Q99VpnService : VpnService() {
                     startTunBridge(reconnectCfg, TunnelRuntime.orchestrator.activeSocksPort)
                     TunnelRuntime.orchestrator.markTunActive { }
                     TunnelRuntime.statsMonitor.start(TunnelRuntime.orchestrator.activeSocksPort)
+                    Q99TileService.requestUpdate(this@Q99VpnService)
                 }
                 TunnelRuntime.statsMonitor.start(socksPort)
                 updateNotification("Connected", cfg.getActiveProfileTitle())
-            } catch (c: CancellationException) {
+                Q99TileService.requestUpdate(this@Q99VpnService)
+            } catch (_: CancellationException) {
                 stopVpnAndService()
             } catch (ex: Throwable) {
                 TunnelRuntime.orchestrator.log("Connection failed: ${ex.message}")
@@ -168,6 +171,7 @@ class Q99VpnService : VpnService() {
         serviceScope.launch {
             stopTunOnly()
             TunnelRuntime.orchestrator.stopAll()
+            Q99TileService.requestUpdate(this@Q99VpnService)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -211,7 +215,7 @@ class Q99VpnService : VpnService() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_tile_q99)
             .setContentTitle("Q99 — $status")
             .setContentText(profile)
             .setOngoing(true)
