@@ -34,14 +34,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fetch native cores (Aether, Psiphon, Lyrebird, hev-socks5-tunnel)
+      - name: Fetch native cores (Aether, Psiphon, Lyrebird, Tor, hev-socks5-tunnel)
         run: |
           set -euo pipefail
           mkdir -p app/libs app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
 
+          # 1) hev-socks5-tunnel AAR
           curl -fsSL -o app/libs/hev-socks5-tunnel.aar \
             "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.19.3/hev-socks5-tunnel.aar"
 
+          # 2) CluvexStudio/Aether Android binaries (v2.4.0)
           fetch_aether() {
             local asset="$1"
             local abi="$2"
@@ -74,6 +76,19 @@ jobs:
           fetch_aether "aether-android-armv7.tar.gz" "armeabi-v7a"
           fetch_aether "aether-android-x86_64.tar.gz" "x86_64"
 
+          # 3) Official Tor binary (libtor.so) extracted directly from Guardian Project AAR
+          tor_tmp="$(mktemp -d)"
+          curl -fsSL -o "$tor_tmp/tor-android.aar" \
+            "https://raw.githubusercontent.com/guardianproject/gpmaven/master/info/guardianproject/tor-android/0.4.9.17.1/tor-android-0.4.9.17.1.aar"
+          unzip -q "$tor_tmp/tor-android.aar" "jni/*" -d "$tor_tmp"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            if [ -f "$tor_tmp/jni/$abi/libtor.so" ]; then
+              cp "$tor_tmp/jni/$abi/libtor.so" "app/src/main/jniLibs/$abi/libtor.so"
+              chmod 755 "app/src/main/jniLibs/$abi/libtor.so"
+            fi
+          done
+          rm -rf "$tor_tmp"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -95,12 +110,8 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > q99-release.jks
-            cat <<EOF > keystore.properties
-          storeFile=q99-release.jks
-          storePassword=$KEYSTORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          EOF
+            printf 'storeFile=q99-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
@@ -124,7 +135,8 @@ jobs:
         if: (inputs.build_type == 'release' || inputs.build_type == 'both') && steps.keystore.outputs.signed == 'true'
         run: |
           set -euo pipefail
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner | sort -V | tail -n 1)"
           mkdir -p release-dist
           TAG="${{ inputs.release_tag }}"
 
@@ -138,7 +150,7 @@ jobs:
 
           (cd release-dist && sha256sum *.apk > SHA256SUMS.txt)
           echo "### Signing Certificate Fingerprints" >> "$GITHUB_STEP_SUMMARY"
-          "$APKSIGNER" verify --print-certs release-dist/Q99-${TAG}-universal.apk | grep "SHA-256 digest" >> "$GITHUB_STEP_SUMMARY" || true
+          "$APKSIGNER" verify --print-certs "release-dist/Q99-${TAG}-universal.apk" | grep "SHA-256 digest" >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload Debug APKs
         if: inputs.build_type == 'debug' || inputs.build_type == 'both'
