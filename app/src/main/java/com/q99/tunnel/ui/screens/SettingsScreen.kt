@@ -49,6 +49,7 @@ import com.q99.tunnel.ui.components.Q99SwitchRow
 import com.q99.tunnel.ui.components.Q99TextField
 import com.q99.tunnel.ui.components.SectionHeader
 import com.q99.tunnel.ui.theme.Q99Theme
+import androidx.compose.foundation.rememberScrollState
 
 private data class CountryOption(val code: String, val label: String)
 
@@ -516,10 +517,11 @@ fun SettingsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(130.dp)
+                        .height(150.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(c.surfaceAlt)
                         .border(1.dp, c.border, RoundedCornerShape(8.dp))
+                        .verticalScroll(rememberScrollState())
                         .padding(10.dp)
                 ) {
                     Text(
