@@ -33,84 +33,110 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
     @Volatile private var socksPort: Int = 1819
     @Volatile private var lastPingMs: Int? = null
     @Volatile private var pingInFlight = false
+    @Volatile private var uiVisible = true
+    @Volatile private var running = false
+
+    private var baseTx = 0L
+    private var baseRx = 0L
+    private var prevTx = 0L
+    private var prevRx = 0L
+    private var baselineSet = false
+
+    fun setUiVisible(visible: Boolean) {
+        uiVisible = visible
+        if (!running) return
+        if (visible) {
+            if (loopJob?.isActive != true) {
+                startLoop()
+            }
+        } else {
+            loopJob?.cancel()
+            loopJob = null
+        }
+    }
 
     fun start(activeSocksPort: Int) {
         stop()
         socksPort = activeSocksPort
+        running = true
         lastPingMs = null
+        baselineSet = false
         _exitAddress.value = "Resolving IP..."
 
-        loopJob = scope.launch {
-            var baseTx = 0L
-            var baseRx = 0L
-            var prevTx = 0L
-            var prevRx = 0L
-            var baselineSet = false
-            var tick = 0
-
-            while (isActive) {
-                delay(1000)
-                if (!isConnected()) continue
-
-                val raw = try {
-                    if (TProxyService.TProxyIsRunning()) TProxyService.TProxyGetStats() else null
-                } catch (_: Throwable) {
-                    null
-                }
-
-                var downSpeed = 0.0
-                var upSpeed = 0.0
-                var totalRx = 0L
-                var totalTx = 0L
-
-                if (raw != null && raw.size >= 4) {
-                    val tx = raw[1]
-                    val rx = raw[3]
-                    if (!baselineSet) {
-                        baseTx = tx
-                        prevTx = tx
-                        baseRx = rx
-                        prevRx = rx
-                        baselineSet = true
-                    } else {
-                        upSpeed = (tx - prevTx).coerceAtLeast(0L).toDouble()
-                        downSpeed = (rx - prevRx).coerceAtLeast(0L).toDouble()
-                        prevTx = tx
-                        prevRx = rx
-                        totalTx = (tx - baseTx).coerceAtLeast(0L)
-                        totalRx = (rx - baseRx).coerceAtLeast(0L)
-                    }
-                }
-
-                if (tick % 5 == 0 && !pingInFlight) {
-                    pingInFlight = true
-                    launch { updatePing() }
-                }
-
-                _stats.value = TrafficStats(
-                    downloadBytesPerSec = downSpeed,
-                    uploadBytesPerSec = upSpeed,
-                    totalReceivedBytes = totalRx,
-                    totalSentBytes = totalTx,
-                    pingMs = lastPingMs
-                )
-                tick++
-            }
+        if (uiVisible) {
+            startLoop()
         }
-
         ipJob = scope.launch {
             fetchExitAddress()
         }
     }
 
     fun stop() {
+        running = false
         loopJob?.cancel()
         ipJob?.cancel()
         loopJob = null
         ipJob = null
         lastPingMs = null
+        baselineSet = false
         _stats.value = TrafficStats()
         _exitAddress.value = null
+    }
+
+    private fun startLoop() {
+        loopJob?.cancel()
+        loopJob = scope.launch {
+            var tick = 0
+            while (isActive && running && uiVisible) {
+                if (isConnected()) {
+                    val raw = try {
+                        if (TProxyService.TProxyIsRunning()) TProxyService.TProxyGetStats() else null
+                    } catch (_: Throwable) {
+                        null
+                    }
+
+                    var downSpeed = 0.0
+                    var upSpeed = 0.0
+                    var totalRx = 0L
+                    var totalTx = 0L
+
+                    if (raw != null && raw.size >= 4) {
+                        val tx = raw[1]
+                        val rx = raw[3]
+                        if (!baselineSet) {
+                            baseTx = tx
+                            prevTx = tx
+                            baseRx = rx
+                            prevRx = rx
+                            baselineSet = true
+                        } else {
+                            upSpeed = (tx - prevTx).coerceAtLeast(0L).toDouble()
+                            downSpeed = (rx - prevRx).coerceAtLeast(0L).toDouble()
+                            prevTx = tx
+                            prevRx = rx
+                            totalTx = (tx - baseTx).coerceAtLeast(0L)
+                            totalRx = (rx - baseRx).coerceAtLeast(0L)
+                        }
+                    }
+
+                    // پینگ فقط وقتی UI باز است و هر 15 ثانیه یک بار
+                    if (tick % 15 == 0 && !pingInFlight) {
+                        pingInFlight = true
+                        launch { updatePing() }
+                    }
+
+                    _stats.value = TrafficStats(
+                        downloadBytesPerSec = downSpeed,
+                        uploadBytesPerSec = upSpeed,
+                        totalReceivedBytes = totalRx,
+                        totalSentBytes = totalTx,
+                        pingMs = lastPingMs
+                    )
+                    tick++
+                }
+                delay(1000)
+            }
+        }
     }
 
     private fun socksProxy(): Proxy =
@@ -136,8 +162,7 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
 
     private fun updatePing() {
         try {
-            if (!isConnected()) {
-                lastPingMs = null
+            if (!isConnected() || !uiVisible) {
                 return
             }
             val start = System.currentTimeMillis()
