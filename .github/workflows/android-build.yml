@@ -34,10 +34,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fetch native cores (Aether, Psiphon, Lyrebird, Tor, hev-socks5-tunnel)
+      - name: Fetch native cores (Aether, Psiphon, Tor, Tor Expert Bundle assets, hev-socks5-tunnel)
         run: |
           set -euo pipefail
-          mkdir -p app/libs app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
+          mkdir -p app/libs app/src/main/assets/tor \
+            app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
 
           # 1) hev-socks5-tunnel AAR
           curl -fsSL -o app/libs/hev-socks5-tunnel.aar \
@@ -53,10 +54,9 @@ jobs:
               "https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/$asset"
             tar -xzf "$tmpdir/$asset" -C "$tmpdir"
 
-            local aether_bin psiphon_bin lyrebird_bin
+            local aether_bin psiphon_bin
             aether_bin="$(find "$tmpdir" -type f -name 'aether' | head -n 1)"
             psiphon_bin="$(find "$tmpdir" -type f -name 'psiphon-tunnel-core' | head -n 1 || true)"
-            lyrebird_bin="$(find "$tmpdir" -type f -name 'lyrebird' | head -n 1 || true)"
 
             cp "$aether_bin" "app/src/main/jniLibs/$abi/libaether.so"
             chmod 755 "app/src/main/jniLibs/$abi/libaether.so"
@@ -65,10 +65,6 @@ jobs:
               cp "$psiphon_bin" "app/src/main/jniLibs/$abi/libpsiphon-tunnel-core.so"
               chmod 755 "app/src/main/jniLibs/$abi/libpsiphon-tunnel-core.so"
             fi
-            if [ -n "$lyrebird_bin" ]; then
-              cp "$lyrebird_bin" "app/src/main/jniLibs/$abi/liblyrebird.so"
-              chmod 755 "app/src/main/jniLibs/$abi/liblyrebird.so"
-            fi
             rm -rf "$tmpdir"
           }
 
@@ -76,7 +72,7 @@ jobs:
           fetch_aether "aether-android-armv7.tar.gz" "armeabi-v7a"
           fetch_aether "aether-android-x86_64.tar.gz" "x86_64"
 
-          # 3) Official Tor binary (libtor.so) extracted directly from Guardian Project AAR
+          # 3) Official Tor binary (libtor.so) from Guardian Project AAR
           tor_tmp="$(mktemp -d)"
           curl -fsSL -o "$tor_tmp/tor-android.aar" \
             "https://raw.githubusercontent.com/guardianproject/gpmaven/master/info/guardianproject/tor-android/0.4.9.17.1/tor-android-0.4.9.17.1.aar"
@@ -88,6 +84,36 @@ jobs:
             fi
           done
           rm -rf "$tor_tmp"
+
+          # 4) Official Tor Expert Bundle (lyrebird, geoip, geoip6, pt_config.json)
+          fetch_tor_eb() {
+            local arch="$1"
+            local abi="$2"
+            local copy_assets="$3"
+            local tmpdir
+            tmpdir="$(mktemp -d)"
+            curl -fsSL -o "$tmpdir/tor-eb.tar.gz" \
+              "https://archive.torproject.org/tor-package-archive/torbrowser/16.0.3/tor-expert-bundle-android-${arch}-16.0.3.tar.gz"
+            tar -xzf "$tmpdir/tor-eb.tar.gz" -C "$tmpdir"
+
+            local lyrebird_bin
+            lyrebird_bin="$(find "$tmpdir" -type f \( -name 'lyrebird' -o -name 'liblyrebird.so' \) | head -n 1 || true)"
+            if [ -n "$lyrebird_bin" ]; then
+              cp "$lyrebird_bin" "app/src/main/jniLibs/$abi/liblyrebird.so"
+              chmod 755 "app/src/main/jniLibs/$abi/liblyrebird.so"
+            fi
+
+            if [ "$copy_assets" = "true" ]; then
+              find "$tmpdir" -type f -name 'geoip' -exec cp {} app/src/main/assets/tor/geoip \;
+              find "$tmpdir" -type f -name 'geoip6' -exec cp {} app/src/main/assets/tor/geoip6 \;
+              find "$tmpdir" -type f -name 'pt_config.json' -exec cp {} app/src/main/assets/tor/pt_config.json \;
+            fi
+            rm -rf "$tmpdir"
+          }
+
+          fetch_tor_eb "aarch64" "arm64-v8a" "true"
+          fetch_tor_eb "armv7" "armeabi-v7a" "false"
+          fetch_tor_eb "x86_64" "x86_64" "false"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
