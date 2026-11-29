@@ -20,9 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +36,6 @@ import com.q99.tunnel.ui.components.Q99LogoMark
 import com.q99.tunnel.ui.screens.HomeScreen
 import com.q99.tunnel.ui.screens.SettingsScreen
 import com.q99.tunnel.ui.theme.Q99Theme
-import kotlinx.coroutines.launch
 
 @Composable
 fun MainScreen(vm: TunnelViewModel) {
@@ -52,8 +51,8 @@ fun MainScreen(vm: TunnelViewModel) {
     val activeTun by vm.activeTunName.collectAsState()
 
     var isHomeTab by remember { mutableStateOf(true) }
+    var scrollToLogsTrigger by remember { mutableIntStateOf(0) }
     val settingsScroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -168,9 +167,7 @@ fun MainScreen(vm: TunnelViewModel) {
                     onToggleConnect = { vm.toggleConnection() },
                     onOpenLogs = {
                         isHomeTab = false
-                        scope.launch {
-                            settingsScroll.animateScrollTo(settingsScroll.maxValue)
-                        }
+                        scrollToLogsTrigger++
                     },
                     onDismissError = { vm.dismissError() }
                 )
@@ -180,6 +177,7 @@ fun MainScreen(vm: TunnelViewModel) {
                     state = state,
                     logs = logs,
                     scrollState = settingsScroll,
+                    scrollToLogsTrigger = scrollToLogsTrigger,
                     onUpdate = { vm.updateSettings(it) },
                     onClearAetherCache = { vm.clearAetherCache() },
                     onResetTorCache = { vm.resetTorCache() }
