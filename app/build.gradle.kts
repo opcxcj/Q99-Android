@@ -11,6 +11,16 @@ plugins {
 val keystorePropsFile = rootProject.file("keystore.properties")
 val hasReleaseKeystore = keystorePropsFile.exists()
 
+val appVersionName = (project.findProperty("q99VersionName") as String?)
+    ?.trim()
+    ?.removePrefix("v")
+    ?.takeIf { it.isNotEmpty() }
+    ?: "1.2.4"
+
+val appVersionCode = (project.findProperty("q99VersionCode") as String?)
+    ?.toIntOrNull()
+    ?: 10204
+
 android {
     namespace = "com.q99.tunnel"
     compileSdk = 35
@@ -19,8 +29,8 @@ android {
         applicationId = "com.q99.tunnel"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.2.3"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     splits {
