@@ -89,7 +89,7 @@ android {
 
 dependencies {
     implementation(files("libs/hev-socks5-tunnel.aar"))
-    implementation("info.guardianproject:tor-android:0.4.9.17.1")
+    
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
