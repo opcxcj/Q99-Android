@@ -7,8 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -287,14 +289,19 @@ fun HomeScreen(
             }
         }
 
-        // Bottom Bento Telemetry Cards
+        // Bottom Bento Telemetry Cards (Equal Height)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(IntrinsicSize.Max)
                 .padding(bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Q99Card(modifier = Modifier.weight(1f), padding = 11.dp) {
+            Q99Card(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                padding = 11.dp,
+                verticalArrangement = Arrangement.Center
+            ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -318,7 +325,11 @@ fun HomeScreen(
                 }
             }
 
-            Q99Card(modifier = Modifier.weight(1f), padding = 11.dp) {
+            Q99Card(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                padding = 11.dp,
+                verticalArrangement = Arrangement.Center
+            ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -334,7 +345,11 @@ fun HomeScreen(
                 }
             }
 
-            Q99Card(modifier = Modifier.weight(1f), padding = 11.dp) {
+            Q99Card(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                padding = 11.dp,
+                verticalArrangement = Arrangement.Center
+            ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
