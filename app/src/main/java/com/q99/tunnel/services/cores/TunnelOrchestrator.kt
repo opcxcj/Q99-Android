@@ -238,7 +238,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         watchdogJob?.cancel()
         watchdogJob = scope.launch {
             while (isActive) {
-                delay(2000)
+                delay(5000)
                 val cfg = activeCfg ?: return@launch
                 if (userStopping) return@launch
 
