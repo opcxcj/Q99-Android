@@ -17,7 +17,7 @@ android {
 
     defaultConfig {
         applicationId = "com.q99.tunnel"
-        minSdk = 24
+        minSdk = 29
         targetSdk = 35
         versionCode = 1
         versionName = "1.2.3"
