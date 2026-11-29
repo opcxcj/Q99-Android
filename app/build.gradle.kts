@@ -21,6 +21,10 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.2.3"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     signingConfigs {
@@ -79,6 +83,9 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/hev-socks5-tunnel.aar"))
+    implementation("info.guardianproject:tor-android:0.4.9.17.1")
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
