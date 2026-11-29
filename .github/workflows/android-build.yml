@@ -13,9 +13,9 @@ on:
           - debug
           - both
       release_tag:
-        description: 'Release tag (e.g. v1.2.3) - used only when publishing GitHub Release'
-        required: false
-        default: 'v1.2.3'
+        description: 'App version / Release tag (e.g. v1.2.4)'
+        required: true
+        default: 'v1.2.4'
         type: string
       publish_release:
         description: 'Publish signed Release APKs to GitHub Releases?'
@@ -34,17 +34,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Compute versionName & versionCode from release_tag
+        id: ver
+        run: |
+          RAW_TAG="${{ inputs.release_tag }}"
+          CLEAN_VER="${RAW_TAG#v}"
+          if [[ "$CLEAN_VER" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+            VER_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH ))
+          else
+            VER_CODE="${{ github.run_number }}"
+          fi
+          echo "version_name=$CLEAN_VER" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$CLEAN_VER" >> "$GITHUB_OUTPUT"
+
       - name: Fetch native cores (Aether, Psiphon, Tor, Tor Expert Bundle assets, hev-socks5-tunnel)
         run: |
           set -euo pipefail
           mkdir -p app/libs app/src/main/assets/tor \
             app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
 
-          # 1) hev-socks5-tunnel AAR
           curl -fsSL -o app/libs/hev-socks5-tunnel.aar \
             "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.19.3/hev-socks5-tunnel.aar"
 
-          # 2) CluvexStudio/Aether Android binaries (v2.4.0)
           fetch_aether() {
             local asset="$1"
             local abi="$2"
@@ -72,7 +87,6 @@ jobs:
           fetch_aether "aether-android-armv7.tar.gz" "armeabi-v7a"
           fetch_aether "aether-android-x86_64.tar.gz" "x86_64"
 
-          # 3) Official Tor binary (libtor.so) from Guardian Project AAR
           tor_tmp="$(mktemp -d)"
           curl -fsSL -o "$tor_tmp/tor-android.aar" \
             "https://raw.githubusercontent.com/guardianproject/gpmaven/master/info/guardianproject/tor-android/0.4.9.17.1/tor-android-0.4.9.17.1.aar"
@@ -85,7 +99,6 @@ jobs:
           done
           rm -rf "$tor_tmp"
 
-          # 4) Official Tor Expert Bundle (lyrebird, geoip, geoip6, pt_config.json)
           fetch_tor_eb() {
             local arch="$1"
             local abi="$2"
@@ -151,11 +164,17 @@ jobs:
 
       - name: Build Debug APKs
         if: inputs.build_type == 'debug' || inputs.build_type == 'both'
-        run: gradle assembleDebug --no-daemon
+        run: |
+          gradle assembleDebug --no-daemon \
+            -Pq99VersionName="${{ steps.ver.outputs.version_name }}" \
+            -Pq99VersionCode="${{ steps.ver.outputs.version_code }}"
 
       - name: Build Signed Release APKs
         if: (inputs.build_type == 'release' || inputs.build_type == 'both') && steps.keystore.outputs.signed == 'true'
-        run: gradle assembleRelease --no-daemon
+        run: |
+          gradle assembleRelease --no-daemon \
+            -Pq99VersionName="${{ steps.ver.outputs.version_name }}" \
+            -Pq99VersionCode="${{ steps.ver.outputs.version_code }}"
 
       - name: Verify APK Signatures & Package Release Assets
         if: (inputs.build_type == 'release' || inputs.build_type == 'both') && steps.keystore.outputs.signed == 'true'
@@ -164,7 +183,7 @@ jobs:
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner | sort -V | tail -n 1)"
           mkdir -p release-dist
-          TAG="${{ inputs.release_tag }}"
+          TAG="${{ steps.ver.outputs.tag }}"
 
           for apk in app/build/outputs/apk/release/*.apk; do
             "$APKSIGNER" verify --verbose "$apk"
@@ -175,7 +194,7 @@ jobs:
           done
 
           (cd release-dist && sha256sum *.apk > SHA256SUMS.txt)
-          echo "### Signing Certificate Fingerprints" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Signing Certificate Fingerprints (${TAG})" >> "$GITHUB_STEP_SUMMARY"
           "$APKSIGNER" verify --print-certs "release-dist/Q99-${TAG}-universal.apk" | grep "SHA-256 digest" >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload Debug APKs
@@ -196,8 +215,8 @@ jobs:
         if: inputs.publish_release && steps.keystore.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release_tag }}
+          TAG: ${{ steps.ver.outputs.tag }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 \
             && gh release upload "$TAG" release-dist/* --clobber \
-            || gh release create "$TAG" release-dist/* --title "Q99 Android $TAG" --notes "Signed release APKs for Q99 Android."
+            || gh release create "$TAG" release-dist/* --title "Q99 Android $TAG" --notes "Signed release APKs for Q99 Android ($TAG)."
