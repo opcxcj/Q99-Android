@@ -1,6 +1,7 @@
 package com.q99.tunnel
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -14,12 +15,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.q99.tunnel.models.ConnectionState
 import com.q99.tunnel.ui.MainScreen
 import com.q99.tunnel.ui.TunnelViewModel
 import com.q99.tunnel.ui.theme.Q99AppTheme
 
 class MainActivity : ComponentActivity() {
     private var pendingVm: TunnelViewModel? = null
+    private var pendingAutoConnect = false
 
     private val vpnConsentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -35,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingAutoConnect = intent?.getBooleanExtra(EXTRA_AUTO_CONNECT, false) == true
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -50,8 +54,17 @@ class MainActivity : ComponentActivity() {
             val settings by vm.settings.collectAsState()
 
             LaunchedEffect(vm) {
-                vm.vpnConsentRequest.collect { intent ->
-                    vpnConsentLauncher.launch(intent)
+                vm.vpnConsentRequest.collect { consentIntent ->
+                    vpnConsentLauncher.launch(consentIntent)
+                }
+            }
+
+            LaunchedEffect(pendingAutoConnect) {
+                if (pendingAutoConnect) {
+                    pendingAutoConnect = false
+                    if (vm.connectionState.value == ConnectionState.Disconnected) {
+                        vm.toggleConnection()
+                    }
                 }
             }
 
@@ -78,5 +91,20 @@ class MainActivity : ComponentActivity() {
                 MainScreen(vm)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_AUTO_CONNECT, false)) {
+            pendingVm?.let { vm ->
+                if (vm.connectionState.value == ConnectionState.Disconnected) {
+                    vm.toggleConnection()
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_AUTO_CONNECT = "com.q99.tunnel.EXTRA_AUTO_CONNECT"
     }
 }
