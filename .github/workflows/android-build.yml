@@ -6,12 +6,25 @@ on:
       build_type:
         description: 'Build type'
         required: true
-        default: 'both'
+        default: 'release'
         type: choice
         options:
-          - both
-          - debug
           - release
+          - debug
+          - both
+      release_tag:
+        description: 'Release tag (e.g. v1.2.3) - used only when publishing GitHub Release'
+        required: false
+        default: 'v1.2.3'
+        type: string
+      publish_release:
+        description: 'Publish signed Release APKs to GitHub Releases?'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -26,11 +39,9 @@ jobs:
           set -euo pipefail
           mkdir -p app/libs app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
 
-          # 1) hev-socks5-tunnel AAR
           curl -fsSL -o app/libs/hev-socks5-tunnel.aar \
             "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.19.3/hev-socks5-tunnel.aar"
 
-          # 2) CluvexStudio/Aether Android binaries (v2.4.0)
           fetch_aether() {
             local asset="$1"
             local abi="$2"
@@ -74,7 +85,7 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Prepare Release Keystore (if configured in Secrets)
+      - name: Prepare Release Keystore
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -96,29 +107,59 @@ jobs:
           fi
 
       - name: Check Release Keystore requirement
-        if: inputs.build_type == 'release' && steps.keystore.outputs.signed != 'true'
+        if: (inputs.build_type == 'release' || inputs.publish_release) && steps.keystore.outputs.signed != 'true'
         run: |
-          echo "ERROR: KEYSTORE_BASE64 secret is not configured for release build."
+          echo "ERROR: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD secrets must be configured for Release builds."
           exit 1
 
-      - name: Build Debug APK
+      - name: Build Debug APKs
         if: inputs.build_type == 'debug' || inputs.build_type == 'both'
         run: gradle assembleDebug --no-daemon
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APKs
         if: (inputs.build_type == 'release' || inputs.build_type == 'both') && steps.keystore.outputs.signed == 'true'
         run: gradle assembleRelease --no-daemon
 
-      - name: Upload Debug APK
+      - name: Verify APK Signatures & Package Release Assets
+        if: (inputs.build_type == 'release' || inputs.build_type == 'both') && steps.keystore.outputs.signed == 'true'
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          mkdir -p release-dist
+          TAG="${{ inputs.release_tag }}"
+
+          for apk in app/build/outputs/apk/release/*.apk; do
+            "$APKSIGNER" verify --verbose "$apk"
+            base="$(basename "$apk")"
+            abi="${base#app-}"
+            abi="${abi%-release.apk}"
+            cp "$apk" "release-dist/Q99-${TAG}-${abi}.apk"
+          done
+
+          (cd release-dist && sha256sum *.apk > SHA256SUMS.txt)
+          echo "### Signing Certificate Fingerprints" >> "$GITHUB_STEP_SUMMARY"
+          "$APKSIGNER" verify --print-certs release-dist/Q99-${TAG}-universal.apk | grep "SHA-256 digest" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload Debug APKs
         if: inputs.build_type == 'debug' || inputs.build_type == 'both'
         uses: actions/upload-artifact@v4
         with:
-          name: Q99-Debug-APK
+          name: Q99-Debug-APKs
           path: app/build/outputs/apk/debug/*.apk
 
-      - name: Upload Signed Release APK
+      - name: Upload Signed Release APKs
         if: (inputs.build_type == 'release' || inputs.build_type == 'both') && steps.keystore.outputs.signed == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Q99-Release-APK
-          path: app/build/outputs/apk/release/*.apk
+          name: Q99-Release-APKs
+          path: release-dist/*
+
+      - name: Publish GitHub Release
+        if: inputs.publish_release && steps.keystore.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 \
+            && gh release upload "$TAG" release-dist/* --clobber \
+            || gh release create "$TAG" release-dist/* --title "Q99 Android $TAG" --notes "Signed release APKs for Q99 Android."
