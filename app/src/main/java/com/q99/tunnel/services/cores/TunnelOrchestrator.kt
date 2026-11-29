@@ -230,7 +230,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         }
 
         reportProgress(maxProgress - 2, "Verifying internet through Tor...")
-        verifySocksConnectivity(res.process, res.torSocksPort, 30_000L, maxProgress - 2, maxProgress)
+        verifySocksConnectivity(res.process, res.torSocksPort, 45_000L, maxProgress - 2, maxProgress)
         return res.torSocksPort
     }
 
