@@ -22,10 +22,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 class Q99VpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val stateMutex = Mutex()
     private var connectJob: Job? = null
     private var tunInterface: ParcelFileDescriptor? = null
 
@@ -42,7 +45,6 @@ class Q99VpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        // پشتیبانی از ACTION_START و همچنین Always-on VPN سیستم (intent == null یا SERVICE_INTERFACE)
         if (action == ACTION_START || action == null || action == SERVICE_INTERFACE) {
             val cfg = TunnelRuntime.settingsStore.load()
             startForeground(NOTIFICATION_ID, buildNotification("Connecting...", cfg.getActiveProfileTitle()))
@@ -59,6 +61,7 @@ class Q99VpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        TunnelRuntime.statsMonitor.stop()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -67,28 +70,34 @@ class Q99VpnService : VpnService() {
         connectJob?.cancel()
         TunnelRuntime.setError(null)
         connectJob = serviceScope.launch {
-            try {
-                val socksPort = TunnelRuntime.orchestrator.startCoresAndVerify(cfg)
-                startTunBridge(cfg, socksPort)
-                TunnelRuntime.setConnectedNow()
-                TunnelRuntime.orchestrator.markTunActive { reconnectCfg ->
-                    stopTunOnly()
-                    startTunBridge(reconnectCfg, TunnelRuntime.orchestrator.activeSocksPort)
-                    TunnelRuntime.orchestrator.markTunActive { }
-                    TunnelRuntime.statsMonitor.start(TunnelRuntime.orchestrator.activeSocksPort)
+            stateMutex.withLock {
+                try {
+                    val socksPort = TunnelRuntime.orchestrator.startCoresAndVerify(cfg)
+                    startTunBridge(cfg, socksPort)
+                    TunnelRuntime.setConnectedNow()
+                    TunnelRuntime.orchestrator.markTunActive(::onTunnelReconnected)
+                    TunnelRuntime.statsMonitor.start(socksPort)
+                    updateNotification("Connected", cfg.getActiveProfileTitle())
                     Q99TileService.requestUpdate(this@Q99VpnService)
+                } catch (_: CancellationException) {
+                    cleanupAndStopInternal()
+                } catch (ex: Throwable) {
+                    TunnelRuntime.orchestrator.log("Connection failed: ${ex.message}")
+                    TunnelRuntime.setError(ex.message ?: "Failed to connect.")
+                    cleanupAndStopInternal()
                 }
-                TunnelRuntime.statsMonitor.start(socksPort)
-                updateNotification("Connected", cfg.getActiveProfileTitle())
-                Q99TileService.requestUpdate(this@Q99VpnService)
-            } catch (_: CancellationException) {
-                stopVpnAndService()
-            } catch (ex: Throwable) {
-                TunnelRuntime.orchestrator.log("Connection failed: ${ex.message}")
-                TunnelRuntime.setError(ex.message ?: "Failed to connect.")
-                stopVpnAndService()
             }
         }
+    }
+
+    private suspend fun onTunnelReconnected(reconnectCfg: Q99Settings) {
+        stopTunOnly()
+        val port = TunnelRuntime.orchestrator.activeSocksPort
+        startTunBridge(reconnectCfg, port)
+        TunnelRuntime.orchestrator.markTunActive(::onTunnelReconnected)
+        TunnelRuntime.statsMonitor.start(port)
+        updateNotification("Connected", reconnectCfg.getActiveProfileTitle())
+        Q99TileService.requestUpdate(this@Q99VpnService)
     }
 
     private fun startTunBridge(cfg: Q99Settings, socksPort: Int) {
@@ -165,16 +174,21 @@ class Q99VpnService : VpnService() {
     private fun stopVpnAndService() {
         connectJob?.cancel()
         connectJob = null
+        serviceScope.launch {
+            stateMutex.withLock {
+                cleanupAndStopInternal()
+            }
+        }
+    }
+
+    private suspend fun cleanupAndStopInternal() {
         TunnelRuntime.clearConnectedTimestamp()
         TunnelRuntime.statsMonitor.stop()
-
-        serviceScope.launch {
-            stopTunOnly()
-            TunnelRuntime.orchestrator.stopAll()
-            Q99TileService.requestUpdate(this@Q99VpnService)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
+        stopTunOnly()
+        TunnelRuntime.orchestrator.stopAll()
+        Q99TileService.requestUpdate(this@Q99VpnService)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun createNotificationChannel() {
