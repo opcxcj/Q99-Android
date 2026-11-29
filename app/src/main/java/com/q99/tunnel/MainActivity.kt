@@ -19,6 +19,7 @@ import com.q99.tunnel.models.ConnectionState
 import com.q99.tunnel.ui.MainScreen
 import com.q99.tunnel.ui.TunnelViewModel
 import com.q99.tunnel.ui.theme.Q99AppTheme
+import com.q99.tunnel.services.vpn.TunnelRuntime
 
 class MainActivity : ComponentActivity() {
     private var pendingVm: TunnelViewModel? = null
@@ -106,5 +107,17 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AUTO_CONNECT = "com.q99.tunnel.EXTRA_AUTO_CONNECT"
+    }
+
+    override fun onStart() {
+        super.onStart()
+        TunnelRuntime.ensureInit(this)
+        TunnelRuntime.statsMonitor.setUiVisible(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        TunnelRuntime.ensureInit(this)
+        TunnelRuntime.statsMonitor.setUiVisible(false)
     }
 }
