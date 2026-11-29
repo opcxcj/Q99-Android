@@ -34,6 +34,9 @@ object TorRunner {
         sb.appendLine("SocksPort 127.0.0.1:$torPort")
         sb.appendLine("DataDirectory ${paths.torDataDir.absolutePath}")
         sb.appendLine("Log notice stdout")
+        sb.appendLine("AvoidDiskWrites 1")
+        sb.appendLine("DormantClientTimeout 10 minutes")
+        sb.appendLine("DormantOnFirstStartup 0")
 
         if (paths.geoIpFile.exists()) {
             sb.appendLine("GeoIPFile ${paths.geoIpFile.absolutePath}")
