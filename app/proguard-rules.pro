@@ -1,3 +1,5 @@
 -keepattributes *Annotation*
 -keep class com.q99.tunnel.models.** { *; }
 -keepclassmembers class com.q99.tunnel.models.** { *; }
+-keep class hev.htproxy.** { *; }
+-keep class org.torproject.** { *; }
