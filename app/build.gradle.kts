@@ -89,7 +89,6 @@ android {
 
 dependencies {
     implementation(files("libs/hev-socks5-tunnel.aar"))
-    
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
