@@ -26,77 +26,18 @@
             </intent-filter>
         </activity>
 
+        <service
+            android:name=".services.vpn.Q99VpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="VPN tunnel service" />
+        </service>
+
     </application>
 </manifest>
-
-app/src/main/res/values/strings.xml
-
-<resources>
-    <string name="app_name">Q99</string>
-</resources>
-
-app/src/main/res/values/themes.xml
-
-<resources>
-    <style name="Theme.Q99" parent="android:Theme.Material.NoActionBar" />
-</resources>
-
-app/src/main/res/drawable/ic_launcher_background.xml
-
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="108"
-                android:endY="108"
-                android:startX="0"
-                android:startY="0"
-                android:type="linear">
-                <item android:color="#FF0F172A" android:offset="0" />
-                <item android:color="#FF1E3A8A" android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-</vector>
-
-app/src/main/res/drawable/ic_launcher_foreground.xml
-
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M51,31 A20,20 0 1,1 50.99,31 Z"
-        android:strokeColor="#38BDF8"
-        android:strokeLineCap="round"
-        android:strokeWidth="8.5" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M58,58 L76,76"
-        android:strokeColor="#3B82F6"
-        android:strokeLineCap="round"
-        android:strokeWidth="8.5" />
-</vector>
-
-app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-
-<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-</adaptive-icon>
-
-app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
-
-<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-</adaptive-icon>
