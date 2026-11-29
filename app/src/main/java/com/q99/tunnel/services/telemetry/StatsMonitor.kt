@@ -64,7 +64,6 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
                 var totalTx = 0L
 
                 if (raw != null && raw.size >= 4) {
-                    // TProxyGetStats: [0]=txPackets, [1]=txBytes(app->tun=upload), [2]=rxPackets, [3]=rxBytes(tun->app=download)
                     val tx = raw[1]
                     val rx = raw[3]
                     if (!baselineSet) {
@@ -165,42 +164,48 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
         if (isConnected()) _exitAddress.value = "IP unavailable"
     }
 
-    private fun tryCloudflareTrace(): String? = try {
-        val (code, body) = httpGetThroughTunnel("https://1.1.1.1/cdn-cgi/trace")
-        if (code !in 200..299) return null
-        var ip: String? = null
-        var loc: String? = null
-        body.lines().forEach { line ->
-            when {
-                line.startsWith("ip=") -> ip = line.substring(3).trim()
-                line.startsWith("loc=") -> loc = line.substring(4).trim()
+    private fun tryCloudflareTrace(): String? {
+        return try {
+            val (code, body) = httpGetThroughTunnel("https://1.1.1.1/cdn-cgi/trace")
+            if (code !in 200..299) return null
+            var ip: String? = null
+            var loc: String? = null
+            body.lines().forEach { line ->
+                when {
+                    line.startsWith("ip=") -> ip = line.substring(3).trim()
+                    line.startsWith("loc=") -> loc = line.substring(4).trim()
+                }
             }
+            if (!ip.isNullOrBlank()) {
+                if (!loc.isNullOrBlank()) "$ip · ${loc!!.uppercase()}" else ip
+            } else null
+        } catch (_: Exception) {
+            null
         }
-        if (!ip.isNullOrBlank()) {
-            if (!loc.isNullOrBlank()) "$ip · ${loc!!.uppercase()}" else ip
-        } else null
-    } catch (_: Exception) {
-        null
     }
 
-    private fun tryIpWhoIs(): String? = try {
-        val (code, json) = httpGetThroughTunnel("https://ipwho.is/")
-        if (code !in 200..299) return null
-        val obj = JSONObject(json)
-        if (!obj.optBoolean("success", true)) return null
-        val ip = obj.optString("ip", "")
-        val cc = obj.optString("country_code", "")
-        if (ip.isNotBlank()) {
-            if (cc.isNotBlank()) "$ip · ${cc.uppercase()}" else ip
-        } else null
-    } catch (_: Exception) {
-        null
+    private fun tryIpWhoIs(): String? {
+        return try {
+            val (code, json) = httpGetThroughTunnel("https://ipwho.is/")
+            if (code !in 200..299) return null
+            val obj = JSONObject(json)
+            if (!obj.optBoolean("success", true)) return null
+            val ip = obj.optString("ip", "")
+            val cc = obj.optString("country_code", "")
+            if (ip.isNotBlank()) {
+                if (cc.isNotBlank()) "$ip · ${cc.uppercase()}" else ip
+            } else null
+        } catch (_: Exception) {
+            null
+        }
     }
 
-    private fun tryIpify(): String? = try {
-        val (code, ip) = httpGetThroughTunnel("https://api.ipify.org")
-        if (code in 200..299 && ip.isNotBlank()) ip.trim() else null
-    } catch (_: Exception) {
-        null
+    private fun tryIpify(): String? {
+        return try {
+            val (code, ip) = httpGetThroughTunnel("https://api.ipify.org")
+            if (code in 200..299 && ip.isNotBlank()) ip.trim() else null
+        } catch (_: Exception) {
+            null
+        }
     }
 }
