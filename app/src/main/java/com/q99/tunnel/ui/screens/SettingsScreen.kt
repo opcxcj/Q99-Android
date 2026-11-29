@@ -1,0 +1,570 @@
+package com.q99.tunnel.ui.screens
+
+import android.widget.Toast
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.q99.tunnel.models.AetherProtocol
+import com.q99.tunnel.models.AppColorTheme
+import com.q99.tunnel.models.ConnectionState
+import com.q99.tunnel.models.CoreMode
+import com.q99.tunnel.models.DarkAppColorTheme
+import com.q99.tunnel.models.IpScanMode
+import com.q99.tunnel.models.PsiphonMode
+import com.q99.tunnel.models.Q99Settings
+import com.q99.tunnel.models.TorBridgeType
+import com.q99.tunnel.ui.components.Q99Button
+import com.q99.tunnel.ui.components.Q99Card
+import com.q99.tunnel.ui.components.Q99Dropdown
+import com.q99.tunnel.ui.components.Q99Expander
+import com.q99.tunnel.ui.components.Q99SwitchRow
+import com.q99.tunnel.ui.components.Q99TextField
+import com.q99.tunnel.ui.components.SectionHeader
+import com.q99.tunnel.ui.theme.Q99Theme
+
+private data class CountryOption(val code: String, val label: String)
+
+private val PsiphonCountries = listOf(
+    CountryOption("", "Auto (Best)"),
+    CountryOption("DE", "DE — Germany"),
+    CountryOption("US", "US — United States"),
+    CountryOption("NL", "NL — Netherlands"),
+    CountryOption("GB", "GB — United Kingdom"),
+    CountryOption("CH", "CH — Switzerland"),
+    CountryOption("SE", "SE — Sweden"),
+    CountryOption("FI", "FI — Finland"),
+    CountryOption("NO", "NO — Norway"),
+    CountryOption("FR", "FR — France"),
+    CountryOption("CA", "CA — Canada"),
+    CountryOption("SG", "SG — Singapore"),
+    CountryOption("JP", "JP — Japan"),
+    CountryOption("AU", "AU — Australia"),
+    CountryOption("AT", "AT — Austria"),
+    CountryOption("TR", "TR — Turkey"),
+    CountryOption("AE", "AE — UAE")
+)
+
+private val TorExitCountries = listOf(
+    CountryOption("", "Auto (Any)"),
+    CountryOption("DE", "DE — Germany"),
+    CountryOption("NL", "NL — Netherlands"),
+    CountryOption("CH", "CH — Switzerland"),
+    CountryOption("SE", "SE — Sweden"),
+    CountryOption("FI", "FI — Finland"),
+    CountryOption("NO", "NO — Norway"),
+    CountryOption("FR", "FR — France"),
+    CountryOption("GB", "GB — United Kingdom"),
+    CountryOption("US", "US — United States"),
+    CountryOption("CA", "CA — Canada"),
+    CountryOption("IS", "IS — Iceland"),
+    CountryOption("JP", "JP — Japan"),
+    CountryOption("SG", "SG — Singapore")
+)
+
+private val ScanModes = listOf("turbo", "balanced", "thorough", "stealth", "ironclad")
+private val NoizeProfiles = listOf("auto", "firewall", "gfw", "light", "balanced", "aggressive", "off")
+private val EchModes = listOf("off", "auto", "custom")
+private val AlpsModes = listOf("", "new", "old")
+private val PerfProfiles = listOf("low", "medium", "high")
+private val LogLevels = listOf("error", "warn", "info", "debug")
+
+@Composable
+fun SettingsScreen(
+    settings: Q99Settings,
+    state: ConnectionState,
+    logs: String,
+    scrollState: ScrollState,
+    onUpdate: ((Q99Settings) -> Q99Settings) -> Unit,
+    onClearAetherCache: () -> Int,
+    onResetTorCache: () -> Boolean
+) {
+    val c = Q99Theme.colors
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val unlocked = state == ConnectionState.Disconnected
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Appearance & Theme (always unlocked)
+        Column {
+            SectionHeader("Appearance & Theme")
+            Q99Card {
+                Q99SwitchRow(
+                    label = "Dark Mode",
+                    checked = settings.isDarkMode,
+                    onCheckedChange = { dark -> onUpdate { it.copy(isDarkMode = dark) } }
+                )
+                Spacer(Modifier.height(8.dp))
+                if (!settings.isDarkMode) {
+                    Text(
+                        "Light Mode Accent Color",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.textPrimary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AppColorTheme.entries.forEach { theme ->
+                            ColorSwatchButton(
+                                label = theme.label,
+                                dotColor = Color(theme.previewHex),
+                                selected = settings.colorTheme == theme,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onUpdate { it.copy(colorTheme = theme) } }
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        "Dark Mode Color Palette",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.textPrimary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        DarkAppColorTheme.entries.forEach { theme ->
+                            ColorSwatchButton(
+                                label = theme.label,
+                                dotColor = Color(theme.previewHex),
+                                selected = settings.darkColorTheme == theme,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onUpdate { it.copy(darkColorTheme = theme) } }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lock Banner
+        if (!unlocked) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.warningSoft)
+                    .border(1.dp, c.warning, RoundedCornerShape(10.dp))
+                    .padding(12.dp)
+            ) {
+                Text(
+                    "Tunnel is active — disconnect to change core or security settings.",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.warning
+                )
+            }
+        }
+
+        // Core & Connection Settings (locked when connected)
+        Column(
+            modifier = Modifier.alpha(if (unlocked) 1f else 0.58f),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Connection Mode
+            Column {
+                SectionHeader("Connection Mode")
+                Q99Card {
+                    Q99Dropdown(
+                        label = "Active Mode",
+                        items = CoreMode.entries,
+                        selectedItem = settings.mode,
+                        itemLabel = { it.label },
+                        enabled = unlocked,
+                        onSelected = { mode -> onUpdate { it.copy(mode = mode) } }
+                    )
+                }
+            }
+
+            // Aether Core Settings
+            Column {
+                SectionHeader("Aether Core Settings")
+                Q99Card {
+                    Q99Dropdown(
+                        label = "Transport Protocol",
+                        items = AetherProtocol.entries,
+                        selectedItem = settings.aetherProto,
+                        itemLabel = { it.label },
+                        enabled = unlocked,
+                        onSelected = { p -> onUpdate { it.copy(aetherProto = p) } }
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Q99Dropdown(
+                            label = "Scan Mode (--scan)",
+                            items = ScanModes,
+                            selectedItem = settings.scanMode.takeIf { it in ScanModes } ?: "balanced",
+                            itemLabel = { it },
+                            enabled = unlocked,
+                            modifier = Modifier.weight(1f),
+                            onSelected = { s -> onUpdate { it.copy(scanMode = s) } }
+                        )
+                        Q99Dropdown(
+                            label = "IP Stack",
+                            items = IpScanMode.entries,
+                            selectedItem = settings.ipMode,
+                            itemLabel = { it.label },
+                            enabled = unlocked,
+                            modifier = Modifier.weight(1f),
+                            onSelected = { ip -> onUpdate { it.copy(ipMode = ip) } }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+
+                    Q99Dropdown(
+                        label = "Obfuscation Profile (--noize)",
+                        items = NoizeProfiles,
+                        selectedItem = settings.noizeProfile.takeIf { it in NoizeProfiles } ?: "auto",
+                        itemLabel = { it },
+                        enabled = unlocked,
+                        onSelected = { n -> onUpdate { it.copy(noizeProfile = n) } }
+                    )
+                    Spacer(Modifier.height(6.dp))
+
+                    Q99SwitchRow(
+                        label = "Quick Reconnect (Reuse last gateway)",
+                        checked = settings.quickReconnect,
+                        enabled = unlocked,
+                        onCheckedChange = { q -> onUpdate { it.copy(quickReconnect = q) } }
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+                    Q99Expander("Fragmentation, QUIC & Probes") {
+                        Q99SwitchRow(
+                            label = "ClientHello Fragmentation (--fragment)",
+                            checked = settings.enableFirewallNoize,
+                            enabled = unlocked,
+                            onCheckedChange = { v -> onUpdate { it.copy(enableFirewallNoize = v) } }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99TextField(
+                                label = "Chunk Size (bytes)",
+                                value = settings.fragmentSize,
+                                enabled = unlocked,
+                                modifier = Modifier.weight(1f),
+                                onValueChange = { v -> onUpdate { it.copy(fragmentSize = v) } }
+                            )
+                            Q99TextField(
+                                label = "Delay (ms)",
+                                value = settings.fragmentDelay,
+                                enabled = unlocked,
+                                modifier = Modifier.weight(1f),
+                                onValueChange = { v -> onUpdate { it.copy(fragmentDelay = v) } }
+                            )
+                        }
+                        Q99SwitchRow(
+                            label = "Disable QUIC v2 Opener (--no-quic-v2)",
+                            checked = settings.disableQuicV2,
+                            enabled = unlocked,
+                            onCheckedChange = { v -> onUpdate { it.copy(disableQuicV2 = v) } }
+                        )
+                        Q99SwitchRow(
+                            label = "Skip Core Data Probe (--no-data-check)",
+                            checked = settings.noDataCheck,
+                            enabled = unlocked,
+                            onCheckedChange = { v -> onUpdate { it.copy(noDataCheck = v) } }
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Q99Expander("Manual Endpoints & Timeouts") {
+                        Q99TextField("Primary Peer (--peer)", settings.peerOverride, { v -> onUpdate { it.copy(peerOverride = v) } }, unlocked)
+                        Q99TextField("H2 Peer Override (--h2-peer)", settings.h2PeerOverride, { v -> onUpdate { it.copy(h2PeerOverride = v) } }, unlocked)
+                        Q99TextField("Gool Inner Peer (--gool-peer)", settings.goolInnerPeer, { v -> onUpdate { it.copy(goolInnerPeer = v) } }, unlocked)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99TextField("WIW Outer", settings.wiwOuterPeer, { v -> onUpdate { it.copy(wiwOuterPeer = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("WIW Inner", settings.wiwInnerPeer, { v -> onUpdate { it.copy(wiwInnerPeer = v) } }, unlocked, modifier = Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99TextField("MIM Outer", settings.mimOuterPeer, { v -> onUpdate { it.copy(mimOuterPeer = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("MIM Inner", settings.mimInnerPeer, { v -> onUpdate { it.copy(mimInnerPeer = v) } }, unlocked, modifier = Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Q99TextField("Keepalive", settings.wgKeepaliveSecs.toString(), { v -> onUpdate { it.copy(wgKeepaliveSecs = v.toIntOrNull() ?: 5) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("Startup(s)", settings.masqueStartupSecs.toString(), { v -> onUpdate { it.copy(masqueStartupSecs = v.toIntOrNull() ?: 30) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("Valid(s)", settings.validateSecs.toString(), { v -> onUpdate { it.copy(validateSecs = v.toIntOrNull() ?: 10) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("Reconn(s)", settings.reconnectSecs.toString(), { v -> onUpdate { it.copy(reconnectSecs = v.toIntOrNull() ?: 2) } }, unlocked, modifier = Modifier.weight(1f))
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Q99Expander("TLS Fingerprint, SNI, ECH & WARP API") {
+                        Q99TextField("MASQUE SNI (--masque-sni)", settings.masqueSni, { v -> onUpdate { it.copy(masqueSni = v) } }, unlocked)
+                        Q99Dropdown("ECH Mode (--ech)", EchModes, settings.echMode.takeIf { it in EchModes } ?: "off", { it }, { v -> onUpdate { it.copy(echMode = v) } }, unlocked)
+                        Q99TextField("ECH Custom Base64", settings.echCustomConfig, { v -> onUpdate { it.copy(echCustomConfig = v) } }, unlocked)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99TextField("ECH DNS", settings.echDns, { v -> onUpdate { it.copy(echDns = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("ECH Domain", settings.echDomain, { v -> onUpdate { it.copy(echDomain = v) } }, unlocked, modifier = Modifier.weight(1f))
+                        }
+                        Q99SwitchRow("Verify MASQUE TLS Pins (--tls-verify)", settings.tlsVerify, unlocked) { v -> onUpdate { it.copy(tlsVerify = v) } }
+                        Q99TextField("WARP API Address (--api-address)", settings.apiAddress, { v -> onUpdate { it.copy(apiAddress = v) } }, unlocked)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99TextField("API Host", settings.apiHost, { v -> onUpdate { it.copy(apiHost = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("API SNI", settings.apiSni, { v -> onUpdate { it.copy(apiSni = v) } }, unlocked, modifier = Modifier.weight(1f))
+                        }
+                        Q99TextField("TLS Groups (--tls-groups)", settings.tlsGroups, { v -> onUpdate { it.copy(tlsGroups = v) } }, unlocked)
+                        Q99TextField("TLS Key Shares", settings.tlsKeyShares, { v -> onUpdate { it.copy(tlsKeyShares = v) } }, unlocked)
+                        Q99TextField("TLS Ciphers", settings.tlsCiphers, { v -> onUpdate { it.copy(tlsCiphers = v) } }, unlocked)
+                        Q99TextField("TLS 1.3 Ciphers", settings.tls13Ciphers, { v -> onUpdate { it.copy(tls13Ciphers = v) } }, unlocked)
+                        Q99TextField("TLS Signature Algs", settings.tlsSigAlgs, { v -> onUpdate { it.copy(tlsSigAlgs = v) } }, unlocked)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99TextField("Cert Comp", settings.tlsCertCompression, { v -> onUpdate { it.copy(tlsCertCompression = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99Dropdown("ALPS", AlpsModes, settings.tlsAlps.takeIf { it in AlpsModes } ?: "", { it.ifEmpty { "default" } }, { v -> onUpdate { it.copy(tlsAlps = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("Padding", settings.tlsServerPadding, { v -> onUpdate { it.copy(tlsServerPadding = v) } }, unlocked, modifier = Modifier.weight(1f))
+                        }
+                        Q99SwitchRow("Disable GREASE", settings.disableGrease, unlocked) { v -> onUpdate { it.copy(disableGrease = v) } }
+                        Q99SwitchRow("GREASE SigAlgs", settings.enableGreaseSigalgs, unlocked) { v -> onUpdate { it.copy(enableGreaseSigalgs = v) } }
+                        Q99SwitchRow("ECH GREASE", settings.enableEchGrease, unlocked) { v -> onUpdate { it.copy(enableEchGrease = v) } }
+                        Q99SwitchRow("Disable OCSP Stapling", settings.disableOcspStapling, unlocked) { v -> onUpdate { it.copy(disableOcspStapling = v) } }
+                        Q99SwitchRow("Disable SCT", settings.disableSct, unlocked) { v -> onUpdate { it.copy(disableSct = v) } }
+                        Q99SwitchRow("Disable Session Ticket", settings.disableSessionTicket, unlocked) { v -> onUpdate { it.copy(disableSessionTicket = v) } }
+                        Q99SwitchRow("Disable Ext Permutation", settings.disableExtensionPermutation, unlocked) { v -> onUpdate { it.copy(disableExtensionPermutation = v) } }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Q99Expander("Exit Location, Routing & Upstream") {
+                        Q99TextField("Exit Location (--exit-loc)", settings.exitLocation, { v -> onUpdate { it.copy(exitLocation = v) } }, unlocked)
+                        Q99TextField("Tunnel DNS (--dns, e.g. 1.1.1.1)", settings.tunnelDns, { v -> onUpdate { it.copy(tunnelDns = v) } }, unlocked)
+                        Q99TextField("Upstream Proxy (--upstream)", settings.upstreamProxy, { v -> onUpdate { it.copy(upstreamProxy = v) } }, unlocked)
+                        Q99TextField("Route Direct (--route-direct)", settings.routeDirect, { v -> onUpdate { it.copy(routeDirect = v) } }, unlocked)
+                        Q99TextField("Route Block (--route-block)", settings.routeBlock, { v -> onUpdate { it.copy(routeBlock = v) } }, unlocked)
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Q99Expander("Zero Trust, Performance & Logging") {
+                        Q99TextField("Cloudflare Team Name (--team)", settings.teamName, { v -> onUpdate { it.copy(teamName = v) } }, unlocked)
+                        Q99TextField("Access JWT Token (--access-token)", settings.accessToken, { v -> onUpdate { it.copy(accessToken = v) } }, unlocked)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99TextField("Client ID", settings.accessClientId, { v -> onUpdate { it.copy(accessClientId = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField("Client Secret", settings.accessClientSecret, { v -> onUpdate { it.copy(accessClientSecret = v) } }, unlocked, modifier = Modifier.weight(1f))
+                        }
+                        Q99SwitchRow("Use Team DoH Gateway (--gateway)", settings.useTeamGateway, unlocked) { v -> onUpdate { it.copy(useTeamGateway = v) } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99Dropdown("Perf Profile", PerfProfiles, settings.perfProfile.takeIf { it in PerfProfiles } ?: "medium", { it }, { v -> onUpdate { it.copy(perfProfile = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99Dropdown("Log Level", LogLevels, settings.aetherLogLevel.takeIf { it in LogLevels } ?: "info", { it }, { v -> onUpdate { it.copy(aetherLogLevel = v) } }, unlocked, modifier = Modifier.weight(1f))
+                        }
+                        Q99SwitchRow("Auto Re-provision Identity on Refusal", settings.autoReprovision, unlocked) { v -> onUpdate { it.copy(autoReprovision = v) } }
+                    }
+                }
+            }
+
+            // Psiphon & Tor
+            Column {
+                SectionHeader("Psiphon & Official Tor Options")
+                Q99Card {
+                    val selectedPsCountry = PsiphonCountries.find { it.code.equals(settings.psiphonRegion, ignoreCase = true) }
+                        ?: PsiphonCountries.first()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Q99Dropdown(
+                            label = "Psiphon Country",
+                            items = PsiphonCountries,
+                            selectedItem = selectedPsCountry,
+                            itemLabel = { it.label },
+                            enabled = unlocked,
+                            modifier = Modifier.weight(1.4f),
+                            onSelected = { cOpt -> onUpdate { it.copy(psiphonRegion = cOpt.code) } }
+                        )
+                        Q99Dropdown(
+                            label = "Psiphon Mode",
+                            items = PsiphonMode.entries,
+                            selectedItem = settings.psiphonTransportMode,
+                            itemLabel = { it.label },
+                            enabled = unlocked,
+                            modifier = Modifier.weight(1f),
+                            onSelected = { m -> onUpdate { it.copy(psiphonTransportMode = m) } }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+
+                    val selectedTorCountry = TorExitCountries.find { it.code.equals(settings.torExitCountry, ignoreCase = true) }
+                        ?: TorExitCountries.first()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Q99Dropdown(
+                            label = "Tor Exit Country",
+                            items = TorExitCountries,
+                            selectedItem = selectedTorCountry,
+                            itemLabel = { it.label },
+                            enabled = unlocked,
+                            modifier = Modifier.weight(1f),
+                            onSelected = { cOpt -> onUpdate { it.copy(torExitCountry = cOpt.code) } }
+                        )
+                        Q99Dropdown(
+                            label = "Tor Bridges",
+                            items = TorBridgeType.entries,
+                            selectedItem = settings.torBridgeMode,
+                            itemLabel = { it.label },
+                            enabled = unlocked,
+                            modifier = Modifier.weight(1f),
+                            onSelected = { b -> onUpdate { it.copy(torBridgeMode = b) } }
+                        )
+                    }
+
+                    if (settings.torBridgeMode == TorBridgeType.Custom) {
+                        Spacer(Modifier.height(10.dp))
+                        Q99TextField(
+                            label = "Custom Tor Bridges (one per line)",
+                            value = settings.torCustomBridges,
+                            enabled = unlocked,
+                            singleLine = false,
+                            onValueChange = { v -> onUpdate { it.copy(torCustomBridges = v) } }
+                        )
+                    }
+                }
+            }
+
+            // Security & Leak Protection
+            Column {
+                SectionHeader("Security & Leak Protection")
+                Q99Card {
+                    Q99SwitchRow(
+                        label = "VPN DNS Leak Guard (Enforce Tunnel DNS)",
+                        checked = settings.enableDnsLeakGuard,
+                        enabled = unlocked,
+                        onCheckedChange = { v -> onUpdate { it.copy(enableDnsLeakGuard = v) } }
+                    )
+                    Q99SwitchRow(
+                        label = "Block IPv6 Traffic (Prevent IPv6 Leaks)",
+                        checked = settings.blockIpv6Traffic,
+                        enabled = unlocked,
+                        onCheckedChange = { v -> onUpdate { it.copy(blockIpv6Traffic = v) } }
+                    )
+                }
+            }
+        }
+
+        // Diagnostics & Logs
+        Column(modifier = Modifier.padding(bottom = 16.dp)) {
+            SectionHeader("Diagnostics & Logs")
+            Q99Card {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Q99Button(
+                        text = "Clear Aether Cache",
+                        enabled = unlocked,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val count = onClearAetherCache()
+                            Toast.makeText(context, "Cleared $count cached gateway file(s).", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                    Q99Button(
+                        text = "Reset Tor Cache",
+                        enabled = unlocked,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onResetTorCache()
+                            Toast.makeText(context, "Tor state cache cleared.", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Q99Button(
+                    text = "Copy Logs",
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        clipboard.setText(AnnotatedString(logs))
+                        Toast.makeText(context, "Logs copied.", Toast.LENGTH_SHORT).show()
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(130.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.surfaceAlt)
+                        .border(1.dp, c.border, RoundedCornerShape(8.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = logs.ifEmpty { "No logs yet." },
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        color = c.textPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorSwatchButton(
+    label: String,
+    dotColor: Color,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val c = Q99Theme.colors
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) c.accentSoft else c.surfaceAlt)
+            .border(1.dp, if (selected) c.accent else c.border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(14.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+                .border(1.dp, c.border, CircleShape)
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            fontSize = 9.5.sp,
+            color = c.textPrimary,
+            maxLines = 1
+        )
+    }
+}
