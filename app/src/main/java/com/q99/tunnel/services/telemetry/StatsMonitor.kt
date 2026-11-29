@@ -142,7 +142,7 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
                 return
             }
             val start = System.currentTimeMillis()
-            val (code, _) = httpGetThroughTunnel("http://cp.cloudflare.com/generate_204", 4500)
+            val (code, _) = httpGetThroughTunnel("https://cp.cloudflare.com/generate_204", 4500)
             val elapsed = (System.currentTimeMillis() - start).toInt()
             lastPingMs = if (code in 200..299) elapsed else null
         } catch (_: Exception) {
