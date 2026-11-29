@@ -1,6 +1,7 @@
 package com.q99.tunnel.services.config
 
 import android.content.Context
+import com.q99.tunnel.BuildConfig
 import java.io.File
 
 class AppPaths(context: Context) {
@@ -20,15 +21,29 @@ class AppPaths(context: Context) {
     val geoIpFile: File = File(torDataDir, "geoip")
     val geoIp6File: File = File(torDataDir, "geoip6")
     val ptConfigFile: File = File(torDataDir, "pt_config.json")
+    private val assetsStampFile: File = File(torDataDir, ".assets-ver")
 
     fun ensureTorAssets() {
-        copyAssetIfMissing("tor/geoip", geoIpFile)
-        copyAssetIfMissing("tor/geoip6", geoIp6File)
-        copyAssetIfMissing("tor/pt_config.json", ptConfigFile)
+        val currentStamp = "${BuildConfig.VERSION_NAME}-${BuildConfig.VERSION_CODE}"
+        val savedStamp = try {
+            if (assetsStampFile.exists()) assetsStampFile.readText().trim() else ""
+        } catch (_: Exception) { "" }
+
+        val forceRefresh = savedStamp != currentStamp
+        copyAsset("tor/geoip", geoIpFile, forceRefresh)
+        copyAsset("tor/geoip6", geoIp6File, forceRefresh)
+        copyAsset("tor/pt_config.json", ptConfigFile, forceRefresh)
+
+        if (forceRefresh) {
+            try {
+                assetsStampFile.writeText(currentStamp)
+            } catch (_: Exception) {
+            }
+        }
     }
 
-    private fun copyAssetIfMissing(assetPath: String, dest: File) {
-        if (dest.exists() && dest.length() > 0) return
+    private fun copyAsset(assetPath: String, dest: File, overwrite: Boolean) {
+        if (!overwrite && dest.exists() && dest.length() > 0) return
         try {
             assetManager.open(assetPath).use { input ->
                 dest.outputStream().use { output ->
