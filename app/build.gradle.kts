@@ -8,18 +8,19 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+fun gradleProp(name: String, default: String): String =
+    (project.findProperty(name) as String?)?.trim()?.takeIf { it.isNotEmpty() } ?: default
+
 val keystorePropsFile = rootProject.file("keystore.properties")
 val hasReleaseKeystore = keystorePropsFile.exists()
 
-val appVersionName = (project.findProperty("q99VersionName") as String?)
-    ?.trim()
-    ?.removePrefix("v")
-    ?.takeIf { it.isNotEmpty() }
-    ?: "1.2.4"
+val appVersionName = gradleProp("q99VersionName", "1.2.4").removePrefix("v")
+val appVersionCode = gradleProp("q99VersionCode", "10204").toIntOrNull() ?: 10204
 
-val appVersionCode = (project.findProperty("q99VersionCode") as String?)
-    ?.toIntOrNull()
-    ?: 10204
+val aetherVersion = gradleProp("q99AetherVersion", "v2.4.0").replace("\"", "")
+val torVersion = gradleProp("q99TorVersion", "0.4.9.17.1").replace("\"", "")
+val torBundleVersion = gradleProp("q99TorBundleVersion", "16.0.3").replace("\"", "")
+val hevVersion = gradleProp("q99HevVersion", "2.19.3").replace("\"", "")
 
 android {
     namespace = "com.q99.tunnel"
@@ -31,6 +32,11 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+
+        buildConfigField("String", "AETHER_VERSION", "\"$aetherVersion\"")
+        buildConfigField("String", "TOR_VERSION", "\"$torVersion\"")
+        buildConfigField("String", "TOR_BUNDLE_VERSION", "\"$torBundleVersion\"")
+        buildConfigField("String", "HEV_VERSION", "\"$hevVersion\"")
     }
 
     splits {
