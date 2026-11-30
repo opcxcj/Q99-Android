@@ -8,8 +8,6 @@
 
 **Q99** is a simple, open-source Android VPN app that brings **Aether**, **Tor**, and **Psiphon** together in one clean interface, with built-in DNS and IPv6 leak protection.
 
-> Unofficial community client. Not affiliated with CluvexStudio or Psiphon Inc.
-
 ### Features
 - **5 Connection Modes:**
   - Aether Only (MASQUE HTTP/3 & HTTP/2, WireGuard, Gool, Nested MASQUE)
