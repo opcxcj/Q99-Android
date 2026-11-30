@@ -662,27 +662,56 @@ private fun Q99IntField(
 }
 
 @Composable
-private fun AboutCoreRow(name: String, repo: String, onClick: () -> Unit) {
+private fun AboutCoreRow(
+    name: String,
+    version: String,
+    repo: String,
+    onClick: () -> Unit
+) {
     val c = Q99Theme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 5.dp, horizontal = 2.dp),
+            .padding(vertical = 6.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = name,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = c.textPrimary
+                )
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(c.surfaceAlt)
+                        .border(1.dp, c.border, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = version,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        color = c.textSecondary
+                    )
+                }
+            }
+            Text(
+                text = repo,
+                fontSize = 10.sp,
+                color = c.accent
+            )
+        }
         Text(
-            text = name,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = c.textPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = repo,
-            fontSize = 10.5.sp,
-            color = c.accent
+            text = "↗",
+            fontSize = 12.sp,
+            color = c.textSecondary
         )
     }
 }
