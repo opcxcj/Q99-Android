@@ -23,6 +23,12 @@ on:
         default: false
         type: boolean
 
+env:
+  AETHER_VERSION: 'v2.4.0'
+  TOR_AAR_VERSION: '0.4.9.17.1'
+  TOR_EB_VERSION: '16.0.3'
+  HEV_VERSION: '2.19.3'
+
 permissions:
   contents: write
 
@@ -58,7 +64,7 @@ jobs:
             app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a app/src/main/jniLibs/x86_64
 
           curl -fsSL -o app/libs/hev-socks5-tunnel.aar \
-            "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.19.3/hev-socks5-tunnel.aar"
+            "https://github.com/heiher/hev-socks5-tunnel/releases/download/${HEV_VERSION}/hev-socks5-tunnel.aar"
 
           fetch_aether() {
             local asset="$1"
@@ -66,7 +72,7 @@ jobs:
             local tmpdir
             tmpdir="$(mktemp -d)"
             curl -fsSL -o "$tmpdir/$asset" \
-              "https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/$asset"
+              "https://github.com/CluvexStudio/Aether/releases/download/${AETHER_VERSION}/$asset"
             tar -xzf "$tmpdir/$asset" -C "$tmpdir"
 
             local aether_bin psiphon_bin
@@ -89,7 +95,7 @@ jobs:
 
           tor_tmp="$(mktemp -d)"
           curl -fsSL -o "$tor_tmp/tor-android.aar" \
-            "https://raw.githubusercontent.com/guardianproject/gpmaven/master/info/guardianproject/tor-android/0.4.9.17.1/tor-android-0.4.9.17.1.aar"
+            "https://raw.githubusercontent.com/guardianproject/gpmaven/master/info/guardianproject/tor-android/${TOR_AAR_VERSION}/tor-android-${TOR_AAR_VERSION}.aar"
           unzip -q "$tor_tmp/tor-android.aar" "jni/*" -d "$tor_tmp"
           for abi in arm64-v8a armeabi-v7a x86_64; do
             if [ -f "$tor_tmp/jni/$abi/libtor.so" ]; then
@@ -106,7 +112,7 @@ jobs:
             local tmpdir
             tmpdir="$(mktemp -d)"
             curl -fsSL -o "$tmpdir/tor-eb.tar.gz" \
-              "https://archive.torproject.org/tor-package-archive/torbrowser/16.0.3/tor-expert-bundle-android-${arch}-16.0.3.tar.gz"
+              "https://archive.torproject.org/tor-package-archive/torbrowser/${TOR_EB_VERSION}/tor-expert-bundle-android-${arch}-${TOR_EB_VERSION}.tar.gz"
             tar -xzf "$tmpdir/tor-eb.tar.gz" -C "$tmpdir"
 
             local lyrebird_bin
@@ -167,14 +173,22 @@ jobs:
         run: |
           gradle assembleDebug --no-daemon \
             -Pq99VersionName="${{ steps.ver.outputs.version_name }}" \
-            -Pq99VersionCode="${{ steps.ver.outputs.version_code }}"
+            -Pq99VersionCode="${{ steps.ver.outputs.version_code }}" \
+            -Pq99AetherVersion="${AETHER_VERSION}" \
+            -Pq99TorVersion="${TOR_AAR_VERSION}" \
+            -Pq99TorBundleVersion="${TOR_EB_VERSION}" \
+            -Pq99HevVersion="${HEV_VERSION}"
 
       - name: Build Signed Release APKs
         if: (inputs.build_type == 'release' || inputs.build_type == 'both') && steps.keystore.outputs.signed == 'true'
         run: |
           gradle assembleRelease --no-daemon \
             -Pq99VersionName="${{ steps.ver.outputs.version_name }}" \
-            -Pq99VersionCode="${{ steps.ver.outputs.version_code }}"
+            -Pq99VersionCode="${{ steps.ver.outputs.version_code }}" \
+            -Pq99AetherVersion="${AETHER_VERSION}" \
+            -Pq99TorVersion="${TOR_AAR_VERSION}" \
+            -Pq99TorBundleVersion="${TOR_EB_VERSION}" \
+            -Pq99HevVersion="${HEV_VERSION}"
 
       - name: Verify APK Signatures & Package Release Assets
         if: (inputs.build_type == 'release' || inputs.build_type == 'both') && steps.keystore.outputs.signed == 'true'
