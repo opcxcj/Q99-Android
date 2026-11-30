@@ -59,6 +59,7 @@ import com.q99.tunnel.ui.components.Q99TextField
 import com.q99.tunnel.ui.components.SectionHeader
 import com.q99.tunnel.ui.theme.Q99Theme
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.width
 
 private data class CountryOption(val code: String, val label: String)
 
@@ -534,22 +535,45 @@ fun SettingsScreen(
                 HorizontalDivider(color = c.border, thickness = 1.dp)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Cores & Powered By",
+                    text = "Core Versions & Powered By",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.textPrimary
                 )
                 Spacer(Modifier.height(6.dp))
-                AboutCoreRow("Aether (MASQUE / WG / Gool)", "github.com/CluvexStudio/Aether") {
+                AboutCoreRow(
+                    name = "Aether (MASQUE / WG / Gool)",
+                    version = BuildConfig.AETHER_VERSION,
+                    repo = "github.com/CluvexStudio/Aether"
+                ) {
                     try { uriHandler.openUri("https://github.com/CluvexStudio/Aether") } catch (_: Exception) {}
                 }
-                AboutCoreRow("Tor & Lyrebird PT", "torproject.org · guardianproject.info") {
+                AboutCoreRow(
+                    name = "Tor Core",
+                    version = BuildConfig.TOR_VERSION,
+                    repo = "torproject.org · guardianproject.info"
+                ) {
                     try { uriHandler.openUri("https://www.torproject.org") } catch (_: Exception) {}
                 }
-                AboutCoreRow("Psiphon Tunnel Core", "github.com/Psiphon-Labs/psiphon-tunnel-core") {
+                AboutCoreRow(
+                    name = "Tor PT & GeoIP (Lyrebird)",
+                    version = BuildConfig.TOR_BUNDLE_VERSION,
+                    repo = "archive.torproject.org"
+                ) {
+                    try { uriHandler.openUri("https://www.torproject.org") } catch (_: Exception) {}
+                }
+                AboutCoreRow(
+                    name = "Psiphon Tunnel Core",
+                    version = "via ${BuildConfig.AETHER_VERSION}",
+                    repo = "github.com/Psiphon-Labs/psiphon-tunnel-core"
+                ) {
                     try { uriHandler.openUri("https://github.com/Psiphon-Labs/psiphon-tunnel-core") } catch (_: Exception) {}
                 }
-                AboutCoreRow("hev-socks5-tunnel", "github.com/heiher/hev-socks5-tunnel") {
+                AboutCoreRow(
+                    name = "hev-socks5-tunnel",
+                    version = BuildConfig.HEV_VERSION,
+                    repo = "github.com/heiher/hev-socks5-tunnel"
+                ) {
                     try { uriHandler.openUri("https://github.com/heiher/hev-socks5-tunnel") } catch (_: Exception) {}
                 }
             }
