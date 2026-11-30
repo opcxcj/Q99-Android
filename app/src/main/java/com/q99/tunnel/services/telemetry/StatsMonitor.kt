@@ -67,6 +67,7 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
             startLoop()
         }
         ipJob = scope.launch {
+            delay(1200)
             fetchExitAddress()
         }
     }
@@ -119,8 +120,8 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
                         }
                     }
 
-                    // پینگ فقط وقتی UI باز است و هر 15 ثانیه یک بار
-                    if (tick % 15 == 0 && !pingInFlight) {
+                    // وقتی برنامه روی صفحه باز است هر ۵ ثانیه پینگ بگیر (در پس‌زمینه کاملاً خاموش می‌شود)
+                    if (tick % 5 == 0 && !pingInFlight) {
                         pingInFlight = true
                         launch { updatePing() }
                     }
