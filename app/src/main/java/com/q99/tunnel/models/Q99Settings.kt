@@ -97,7 +97,7 @@ data class Q99Settings(
     val wiwInnerPeer: String = "",
     val mimOuterPeer: String = "",
     val mimInnerPeer: String = "",
-    val wgKeepaliveSecs: Int = 15,
+    val wgKeepaliveSecs: Int = 10,
     val masqueStartupSecs: Int = 30,
     val validateSecs: Int = 10,
     val reconnectSecs: Int = 2,
