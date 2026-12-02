@@ -20,14 +20,13 @@ object TorRunner {
         supervisor: ProcessSupervisor,
         paths: AppPaths,
         cfg: Q99Settings,
+        torPort: Int,
         upstreamSocksPort: Int?,
         log: (String) -> Unit
     ): StartResult {
         require(paths.torExe.exists()) { "Official Tor core (libtor.so) missing." }
 
         paths.ensureTorAssets()
-
-        val torPort = Q99Settings.sanitizePort(cfg.torSocksPort, 9050)
         val torrcFile = File(paths.runtimeDir, "torrc")
 
         val sb = StringBuilder()
