@@ -125,7 +125,8 @@ fun SettingsScreen(
     scrollToLogsTrigger: Int,
     onUpdate: ((Q99Settings) -> Q99Settings) -> Unit,
     onClearAetherCache: () -> Int,
-    onResetTorCache: () -> Boolean
+    onResetTorCache: () -> Boolean,
+    onClearLogs: () -> Unit
 ) {
     val c = Q99Theme.colors
     val context = LocalContext.current
@@ -722,15 +723,30 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Q99Button(
-                    text = "Copy Logs",
-                    primary = true,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        clipboard.setText(AnnotatedString(logs))
-                        Toast.makeText(context, "Logs copied.", Toast.LENGTH_SHORT).show()
-                    }
-                )
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Q99Button(
+                        text = "Clear Logs",
+                        enabled = logs.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onClearLogs()
+                            Toast.makeText(context, "Logs cleared.", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                    Q99Button(
+                        text = "Copy Logs",
+                        primary = true,
+                        enabled = logs.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            clipboard.setText(AnnotatedString(logs))
+                            Toast.makeText(context, "Logs copied.", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
