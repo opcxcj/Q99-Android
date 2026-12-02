@@ -25,14 +25,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class TunnelOrchestrator(private val paths: AppPaths) {
-    private val supervisor = ProcessSupervisor()
+    private val supervisor = ProcessSupervisor(File(paths.runtimeDir, "child.pids"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val torBootstrapRegex = Regex("""Bootstrapped\s+(\d{1,3})%""")
@@ -56,6 +58,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
     @Volatile private var activeCfg: Q99Settings? = null
     @Volatile private var activeAether: Process? = null
     @Volatile private var activeTor: Process? = null
+    @Volatile private var activeProbeSocket: Socket? = null
     @Volatile private var torBootstrapped: Boolean = false
     @Volatile private var userStopping: Boolean = false
     @Volatile var activeSocksPort: Int = 1819
@@ -70,10 +73,12 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         setState(ConnectionState.Connecting)
 
         try {
+            supervisor.cleanupRecordedOrphans()
             val port = startCoresInternal(cfg, isAutoReconnect = false)
             activeSocksPort = port
             port
         } catch (t: Throwable) {
+            closeActiveProbe()
             stopCoresOnly()
             setState(ConnectionState.Disconnected)
             reportProgress(0, if (t is CancellationException) "Connection cancelled." else "Failed to connect")
@@ -81,15 +86,24 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         }
     }
 
-    fun markTunActive(onUnexpectedDrop: suspend (Q99Settings) -> Unit) {
+    fun markTunActive(
+        onReconnecting: () -> Unit,
+        onUnexpectedDrop: suspend (Q99Settings) -> Unit
+    ) {
         reportProgress(100, "Verified & Protected")
         setState(ConnectionState.Connected)
         log("Q99 tunnel verified and active (Q99Tun).")
-        startWatchdog(onUnexpectedDrop)
+        startWatchdog(onReconnecting, onUnexpectedDrop)
+    }
+
+    fun cancelOngoingProbes() {
+        userStopping = true
+        closeActiveProbe()
     }
 
     suspend fun stopAll() = withContext(Dispatchers.IO) {
         userStopping = true
+        closeActiveProbe()
         watchdogJob?.cancel()
         watchdogJob = null
         stopCoresOnly()
@@ -144,8 +158,11 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         maxProgress: Int,
         upstreamOverride: String? = null
     ): Int {
+        val aetherPort = resolveAvailablePort(Q99Settings.sanitizePort(cfg.aetherSocksPort, 1819))
+        val psiphonPort = resolveAvailablePort(Q99Settings.sanitizePort(cfg.psiphonSocksPort, 10808), exclude = aetherPort)
+
         reportProgress(minProgress, "Starting Aether core...")
-        val res = AetherRunner.start(supervisor, paths, cfg, ::onAetherOutput, upstreamOverride)
+        val res = AetherRunner.start(supervisor, paths, cfg, aetherPort, psiphonPort, ::onAetherOutput, upstreamOverride)
         activeAether = res.process
 
         val timeoutMs = if (cfg.mode == CoreMode.ChainedAetherFirst) {
@@ -166,14 +183,14 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         val upstream = "socks5://127.0.0.1:$torPort"
         val firstTimeoutMs = if (cfg.psiphonTransportMode == PsiphonMode.Auto) 40_000L else 75_000L
         return try {
-            launchPsiphonOverTorOnce(cfg, upstream, null, firstTimeoutMs)
+            launchPsiphonOverTorOnce(cfg, upstream, null, firstTimeoutMs, torPort)
         } catch (ex: Exception) {
             if (cfg.psiphonTransportMode == PsiphonMode.Auto && !userStopping) {
                 log("Psiphon Auto over Tor failed (${ex.message}). Retrying via CDN fronting...")
                 supervisor.stopProcess(activeAether)
                 activeAether = null
                 delay(500)
-                launchPsiphonOverTorOnce(cfg, upstream, PsiphonMode.Cdn, 70_000L)
+                launchPsiphonOverTorOnce(cfg, upstream, PsiphonMode.Cdn, 70_000L, torPort)
             } else {
                 throw ex
             }
@@ -184,13 +201,16 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         cfg: Q99Settings,
         upstream: String,
         modeOverride: PsiphonMode?,
-        timeoutMs: Long
+        timeoutMs: Long,
+        torPort: Int
     ): Int {
         reportProgress(
             58,
             if (modeOverride == PsiphonMode.Cdn) "Retrying Psiphon via CDN over Tor..." else "Starting Psiphon over Tor..."
         )
-        val res = AetherRunner.start(supervisor, paths, cfg, ::onAetherOutput, upstream, modeOverride)
+        val psPort = resolveAvailablePort(Q99Settings.sanitizePort(cfg.psiphonSocksPort, 10808), exclude = torPort)
+        val aePort = resolveAvailablePort(Q99Settings.sanitizePort(cfg.aetherSocksPort, 1819), exclude = psPort)
+        val res = AetherRunner.start(supervisor, paths, cfg, aePort, psPort, ::onAetherOutput, upstream, modeOverride)
         activeAether = res.process
         waitForPort(res.process, res.targetSocksPort, 25_000L)
         verifySocksConnectivity(res.process, res.targetSocksPort, timeoutMs, 64, 83)
@@ -204,8 +224,9 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         maxProgress: Int
     ): Int {
         torBootstrapped = false
+        val torPort = resolveAvailablePort(Q99Settings.sanitizePort(cfg.torSocksPort, 9050), exclude = upstreamSocksPort ?: -1)
         reportProgress(baseProgress, "Starting official Tor core...")
-        val res = TorRunner.start(supervisor, paths, cfg, upstreamSocksPort) { msg ->
+        val res = TorRunner.start(supervisor, paths, cfg, torPort, upstreamSocksPort) { msg ->
             onTorOutput(msg, baseProgress, maxProgress - 3)
         }
         activeTor = res.process
@@ -234,7 +255,10 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         return res.torSocksPort
     }
 
-    private fun startWatchdog(onUnexpectedDrop: suspend (Q99Settings) -> Unit) {
+    private fun startWatchdog(
+        onReconnecting: () -> Unit,
+        onUnexpectedDrop: suspend (Q99Settings) -> Unit
+    ) {
         watchdogJob?.cancel()
         watchdogJob = scope.launch {
             while (isActive) {
@@ -253,24 +277,32 @@ class TunnelOrchestrator(private val paths: AppPaths) {
                         if (cfg.mode == CoreMode.TorThenPsiphon) "Psiphon core" else "Aether core"
                     } else "Tor core"
                     log("$who exited unexpectedly. Attempting reconnect...")
-                    handleUnexpectedDrop(cfg, onUnexpectedDrop)
+                    handleUnexpectedDrop(cfg, onReconnecting, onUnexpectedDrop)
                     return@launch
                 }
             }
         }
     }
 
-    private suspend fun handleUnexpectedDrop(cfg: Q99Settings, onUnexpectedDrop: suspend (Q99Settings) -> Unit) {
+    private suspend fun handleUnexpectedDrop(
+        cfg: Q99Settings,
+        onReconnecting: () -> Unit,
+        onUnexpectedDrop: suspend (Q99Settings) -> Unit
+    ) {
         if (userStopping) return
         setState(ConnectionState.Reconnecting)
         reportProgress(35, "Connection lost, reconnecting...")
+        onReconnecting()
 
-        for (attempt in 1..2) {
+        val retryDelays = longArrayOf(1500L, 3000L, 5000L, 8000L)
+        for ((idx, waitMs) in retryDelays.withIndex()) {
+            val attempt = idx + 1
             if (userStopping) return
             try {
                 stopCoresOnly()
-                delay(1500)
-                reportProgress(45, "Reconnecting (attempt $attempt/2)...")
+                delay(waitMs)
+                if (userStopping) return
+                reportProgress(45, "Reconnecting (attempt $attempt/${retryDelays.size})...")
                 val port = startCoresInternal(cfg, isAutoReconnect = true)
                 activeSocksPort = port
                 onUnexpectedDrop(cfg)
@@ -294,6 +326,23 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         torBootstrapped = false
         supervisor.stopAll()
         cleanupRuntimeArtifacts()
+    }
+
+    private fun resolveAvailablePort(preferred: Int, exclude: Int = -1): Int {
+        if (preferred != exclude) {
+            try {
+                ServerSocket().use { ss ->
+                    ss.reuseAddress = true
+                    ss.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), preferred))
+                    return preferred
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { ss ->
+            val p = ss.localPort
+            if (p != exclude) p else ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        }
     }
 
     private fun validateRequiredBinaries(cfg: Q99Settings) {
@@ -333,12 +382,16 @@ class TunnelOrchestrator(private val paths: AppPaths) {
             currentCoroutineContext().ensureActive()
             throwIfExited(proc, "Core")
             try {
-                Socket().use { s ->
-                    s.connect(InetSocketAddress("127.0.0.1", port), 800)
+                val s = Socket()
+                activeProbeSocket = s
+                s.use {
+                    it.connect(InetSocketAddress("127.0.0.1", port), 800)
                 }
                 return
             } catch (_: Exception) {
                 delay(300)
+            } finally {
+                activeProbeSocket = null
             }
         }
         throw IllegalStateException("Core did not open local port 127.0.0.1:$port in time.${formatLastLineHint()}")
@@ -374,12 +427,14 @@ class TunnelOrchestrator(private val paths: AppPaths) {
     }
 
     private fun probeHttpThroughSocks5(socksPort: Int, targetHost: String, targetPort: Int, path: String): Boolean {
+        val s = Socket()
+        activeProbeSocket = s
         return try {
-            Socket().use { s ->
-                s.soTimeout = 7000
-                s.connect(InetSocketAddress("127.0.0.1", socksPort), 5000)
-                val out = s.getOutputStream()
-                val inp = s.getInputStream()
+            s.use { sock ->
+                sock.soTimeout = 7000
+                sock.connect(InetSocketAddress("127.0.0.1", socksPort), 5000)
+                val out = sock.getOutputStream()
+                val inp = sock.getInputStream()
 
                 out.write(byteArrayOf(0x05, 0x01, 0x00))
                 out.flush()
@@ -428,7 +483,17 @@ class TunnelOrchestrator(private val paths: AppPaths) {
             }
         } catch (_: Exception) {
             false
+        } finally {
+            activeProbeSocket = null
         }
+    }
+
+    private fun closeActiveProbe() {
+        try {
+            activeProbeSocket?.close()
+        } catch (_: Exception) {
+        }
+        activeProbeSocket = null
     }
 
     private fun readExact(inp: java.io.InputStream, buf: ByteArray) {
