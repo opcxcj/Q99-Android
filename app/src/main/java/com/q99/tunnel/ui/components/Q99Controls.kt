@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.q99.tunnel.ui.theme.Q99Theme
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 
 @Composable
 fun Q99LogoMark(modifier: Modifier = Modifier, strokeColor: Color = Q99Theme.colors.accent) {
