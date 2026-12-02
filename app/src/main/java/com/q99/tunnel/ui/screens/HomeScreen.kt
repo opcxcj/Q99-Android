@@ -46,6 +46,10 @@ import com.q99.tunnel.ui.components.Q99Card
 import com.q99.tunnel.ui.theme.Q99Theme
 import kotlinx.coroutines.delay
 import java.util.Locale
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 
 @Composable
 fun HomeScreen(
