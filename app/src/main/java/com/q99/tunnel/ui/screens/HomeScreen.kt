@@ -1,5 +1,6 @@
 package com.q99.tunnel.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,13 +50,6 @@ import com.q99.tunnel.ui.components.Q99Card
 import com.q99.tunnel.ui.theme.Q99Theme
 import kotlinx.coroutines.delay
 import java.util.Locale
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
-
-val context = LocalContext.current
-val clipboard = LocalClipboardManager.current
 
 @Composable
 fun HomeScreen(
@@ -69,6 +66,8 @@ fun HomeScreen(
     onDismissError: () -> Unit
 ) {
     val c = Q99Theme.colors
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(state, connectedSinceMs) {
@@ -83,6 +82,12 @@ fun HomeScreen(
         ConnectionState.Connecting -> c.warning
         ConnectionState.Reconnecting -> c.reconnecting
         ConnectionState.Connected -> c.connectedProgress
+    }
+
+    val guardLabel = when {
+        settings.preConnectKillSwitch && settings.enableDnsLeakGuard -> "Guard: Strict"
+        settings.enableDnsLeakGuard -> "Guard: ON"
+        else -> "Guard: OFF"
     }
 
     Column(
@@ -106,7 +111,7 @@ fun HomeScreen(
                 )
                 StatusChip("TUN: $activeTunName")
                 Spacer(Modifier.width(6.dp))
-                StatusChip(if (settings.enableDnsLeakGuard) "Guard: ON" else "Guard: OFF")
+                StatusChip(guardLabel)
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -379,12 +384,7 @@ fun HomeScreen(
         }
     }
 }
-val guardLabel = when {
-                    settings.preConnectKillSwitch && settings.enableDnsLeakGuard -> "Guard: Strict"
-                    settings.enableDnsLeakGuard -> "Guard: ON"
-                    else -> "Guard: OFF"
-                }
-                StatusChip(guardLabel)
+
 @Composable
 private fun StatusChip(text: String) {
     val c = Q99Theme.colors
