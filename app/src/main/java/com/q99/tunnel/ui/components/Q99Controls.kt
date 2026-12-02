@@ -152,10 +152,13 @@ fun Q99TextField(
     onValueChange: (String) -> Unit,
     enabled: Boolean = true,
     singleLine: Boolean = true,
+    isSecret: Boolean = false,
     minHeight: Dp = 38.dp,
     modifier: Modifier = Modifier
 ) {
     val c = Q99Theme.colors
+    var revealed by remember { mutableStateOf(false) }
+
     Column(modifier = modifier.fillMaxWidth()) {
         if (label.isNotEmpty()) {
             Text(
@@ -165,7 +168,7 @@ fun Q99TextField(
                 modifier = Modifier.padding(bottom = 4.dp)
             )
         }
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (singleLine) minHeight else 76.dp)
@@ -173,17 +176,29 @@ fun Q99TextField(
                 .background(c.surfaceAlt)
                 .border(1.dp, c.border, RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
+            verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
         ) {
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 enabled = enabled,
                 singleLine = singleLine,
+                visualTransformation = if (isSecret && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
                 textStyle = TextStyle(color = c.textPrimary, fontSize = 12.5.sp),
                 cursorBrush = SolidColor(c.accent),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
             )
+            if (isSecret && singleLine) {
+                Text(
+                    text = if (revealed) "Hide" else "Show",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.accent,
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .clickable { revealed = !revealed }
+                )
+            }
         }
     }
 }
