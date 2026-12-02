@@ -565,4 +565,11 @@ class TunnelOrchestrator(private val paths: AppPaths) {
     private fun formatLastLineHint(): String = synchronized(logLock) {
         if (recentErrors.isEmpty()) "" else " Last log: ${recentErrors.last()}"
     }
+    fun clearLogs() {
+        synchronized(logLock) {
+            logBuffer.clear()
+            recentErrors.clear()
+            _logs.value = ""
+        }
+    }
 }
