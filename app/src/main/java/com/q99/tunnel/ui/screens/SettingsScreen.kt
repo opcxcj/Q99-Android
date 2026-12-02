@@ -475,10 +475,23 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     Q99Expander("Zero Trust, Performance & Logging") {
                         Q99TextField("Cloudflare Team Name (--team)", settings.teamName, { v -> onUpdate { it.copy(teamName = v) } }, unlocked)
-                        Q99TextField("Access JWT Token (--access-token)", settings.accessToken, { v -> onUpdate { it.copy(accessToken = v) } }, unlocked)
+                        Q99TextField(
+                            label = "Access JWT Token (--access-token)",
+                            value = settings.accessToken,
+                            onValueChange = { v -> onUpdate { it.copy(accessToken = v) } },
+                            enabled = unlocked,
+                            isSecret = true
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Q99TextField("Client ID", settings.accessClientId, { v -> onUpdate { it.copy(accessClientId = v) } }, unlocked, modifier = Modifier.weight(1f))
-                            Q99TextField("Client Secret", settings.accessClientSecret, { v -> onUpdate { it.copy(accessClientSecret = v) } }, unlocked, modifier = Modifier.weight(1f))
+                            Q99TextField(
+                                label = "Client Secret",
+                                value = settings.accessClientSecret,
+                                onValueChange = { v -> onUpdate { it.copy(accessClientSecret = v) } },
+                                enabled = unlocked,
+                                isSecret = true,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         Q99SwitchRow("Use Team DoH Gateway (--gateway)", settings.useTeamGateway, unlocked) { v -> onUpdate { it.copy(useTeamGateway = v) } }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -486,14 +499,14 @@ fun SettingsScreen(
                             Q99Dropdown("Log Level", LogLevels, settings.aetherLogLevel.takeIf { it in LogLevels } ?: "info", { it }, { v -> onUpdate { it.copy(aetherLogLevel = v) } }, unlocked, modifier = Modifier.weight(1f))
                         }
                         Q99SwitchRow("Auto Re-provision Identity on Refusal", settings.autoReprovision, unlocked) { v -> onUpdate { it.copy(autoReprovision = v) } }
+                    }
 
-                        Spacer(Modifier.height(8.dp))
-                        Q99Expander("Local SOCKS5 Ports (Advanced)") {
+                    Spacer(Modifier.height(8.dp))
+                    Q99Expander("Local SOCKS5 Ports (Advanced)") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Q99IntField("Aether", settings.aetherSocksPort, { n -> onUpdate { it.copy(aetherSocksPort = n.coerceIn(1024, 65535)) } }, unlocked, Modifier.weight(1f))
                             Q99IntField("Psiphon", settings.psiphonSocksPort, { n -> onUpdate { it.copy(psiphonSocksPort = n.coerceIn(1024, 65535)) } }, unlocked, Modifier.weight(1f))
                             Q99IntField("Tor", settings.torSocksPort, { n -> onUpdate { it.copy(torSocksPort = n.coerceIn(1024, 65535)) } }, unlocked, Modifier.weight(1f))
-                            }
                         }
                     }
                 }
@@ -577,22 +590,6 @@ fun SettingsScreen(
                         enabled = unlocked,
                         onCheckedChange = { v -> onUpdate { it.copy(blockIpv6Traffic = v) } }
                     )
-                }
-                Column {
-                SectionHeader("Security & Leak Protection")
-                Q99Card {
-                    Q99SwitchRow(
-                        label = "VPN DNS Leak Guard (Force Remote DNS)",
-                        checked = settings.enableDnsLeakGuard,
-                        enabled = unlocked,
-                        onCheckedChange = { v -> onUpdate { it.copy(enableDnsLeakGuard = v) } }
-                    )
-                    Q99SwitchRow(
-                        label = "Block IPv6 Traffic (Prevent IPv6 Leaks)",
-                        checked = settings.blockIpv6Traffic,
-                        enabled = unlocked,
-                        onCheckedChange = { v -> onUpdate { it.copy(blockIpv6Traffic = v) } }
-                    )
                     Q99SwitchRow(
                         label = "Pre-Connect Kill-Switch (Block Leaks While Connecting)",
                         checked = settings.preConnectKillSwitch,
@@ -606,7 +603,6 @@ fun SettingsScreen(
                         onCheckedChange = { v -> onUpdate { it.copy(bypassLan = v) } }
                     )
                 }
-            }
             }
         }
 
