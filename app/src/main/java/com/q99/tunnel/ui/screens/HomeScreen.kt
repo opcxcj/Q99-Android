@@ -379,7 +379,12 @@ fun HomeScreen(
         }
     }
 }
-
+val guardLabel = when {
+                    settings.preConnectKillSwitch && settings.enableDnsLeakGuard -> "Guard: Strict"
+                    settings.enableDnsLeakGuard -> "Guard: ON"
+                    else -> "Guard: OFF"
+                }
+                StatusChip(guardLabel)
 @Composable
 private fun StatusChip(text: String) {
     val c = Q99Theme.colors
