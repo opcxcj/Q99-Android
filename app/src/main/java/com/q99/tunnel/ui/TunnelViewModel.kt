@@ -75,4 +75,6 @@ class TunnelViewModel(application: Application) : AndroidViewModel(application) 
     fun clearAetherCache(): Int = TunnelRuntime.orchestrator.clearGatewayCache()
 
     fun resetTorCache(): Boolean = TorRunner.clearStateDirectory(TunnelRuntime.paths)
+    
+    fun clearLogs() = TunnelRuntime.orchestrator.clearLogs()
 }
