@@ -7,12 +7,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.IpPrefix
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.q99.tunnel.MainActivity
@@ -74,7 +76,6 @@ class Q99VpnService : VpnService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // اگر کاربر پنجره اپ را از Recents بست، تا زمانی که VPN وصل است سرویس قطع نشود
         super.onTaskRemoved(rootIntent)
     }
 
@@ -160,13 +161,25 @@ class Q99VpnService : VpnService() {
             .setSession("Q99")
             .setMtu(1400)
             .addAddress("198.18.0.1", 24)
-            .addRoute("0.0.0.0", 0)
             .addDnsServer(if (useMapDns) "198.18.0.2" else fallbackDns)
 
-        if (cfg.blockIpv6Traffic) {
-            builder.addAddress("fdfe:dcba:9876::1", 126)
-            builder.addRoute("::", 0)
+        if (cfg.bypassLan) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                builder.addRoute("0.0.0.0", 0)
+                applyLanBypassApi33(builder)
+            } else {
+                PUBLIC_IPV4_ROUTES_WITHOUT_LAN.forEach { (ip, prefix) ->
+                    builder.addRoute(ip, prefix)
+                }
+            }
+        } else {
+            builder.addRoute("0.0.0.0", 0)
         }
+
+        // IPv6 همیشه داخل TUN هدایت می‌شود تا هیچ‌وقت به ISP نشت نکند:
+        // اگر blockIpv6Traffic روشن باشد داخل hev-tunnel بلاک می‌شود؛ اگر خاموش باشد از تونل رد می‌شود.
+        builder.addAddress("fdfe:dcba:9876::1", 126)
+        builder.addRoute("::", 0)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setMetered(false)
@@ -183,7 +196,7 @@ class Q99VpnService : VpnService() {
         tunInterface = pfd
 
         val hevConfigFile = File(TunnelRuntime.paths.runtimeDir, "hev-tunnel.yml")
-        hevConfigFile.writeText(buildHevConfigYaml(socksPort, useMapDns))
+        hevConfigFile.writeText(buildHevConfigYaml(socksPort, useMapDns, tunnelIpv6 = !cfg.blockIpv6Traffic))
 
         val started = TProxyService.TProxyStartService(hevConfigFile.absolutePath, pfd.fd)
         if (!started) {
@@ -191,10 +204,27 @@ class Q99VpnService : VpnService() {
         }
     }
 
-    private fun buildHevConfigYaml(socksPort: Int, useMapDns: Boolean): String = buildString {
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun applyLanBypassApi33(builder: Builder) {
+        val lanPrefixes = listOf(
+            "10.0.0.0" to 8,
+            "169.254.0.0" to 16,
+            "172.16.0.0" to 12,
+            "192.168.0.0" to 16,
+            "224.0.0.0" to 4
+        )
+        lanPrefixes.forEach { (ip, prefix) ->
+            builder.excludeRoute(IpPrefix(InetAddress.getByName(ip), prefix))
+        }
+    }
+
+    private fun buildHevConfigYaml(socksPort: Int, useMapDns: Boolean, tunnelIpv6: Boolean): String = buildString {
         appendLine("tunnel:")
         appendLine("  mtu: 1400")
         appendLine("  ipv4: 198.18.0.1")
+        if (tunnelIpv6) {
+            appendLine("  ipv6: 'fdfe:dcba:9876::1'")
+        }
         appendLine("socks5:")
         appendLine("  port: $socksPort")
         appendLine("  address: 127.0.0.1")
@@ -362,6 +392,48 @@ class Q99VpnService : VpnService() {
         private const val NOTIFICATION_ID = 9901
         const val ACTION_START = "com.q99.tunnel.ACTION_START"
         const val ACTION_STOP = "com.q99.tunnel.ACTION_STOP"
+
+        private val PUBLIC_IPV4_ROUTES_WITHOUT_LAN = listOf(
+            "0.0.0.0" to 5,
+            "8.0.0.0" to 7,
+            "11.0.0.0" to 8,
+            "12.0.0.0" to 6,
+            "16.0.0.0" to 4,
+            "32.0.0.0" to 3,
+            "64.0.0.0" to 2,
+            "128.0.0.0" to 3,
+            "160.0.0.0" to 5,
+            "168.0.0.0" to 8,
+            "169.0.0.0" to 9,
+            "169.128.0.0" to 10,
+            "169.192.0.0" to 11,
+            "169.224.0.0" to 12,
+            "169.240.0.0" to 13,
+            "169.248.0.0" to 14,
+            "169.252.0.0" to 15,
+            "169.255.0.0" to 16,
+            "170.0.0.0" to 7,
+            "172.0.0.0" to 12,
+            "172.32.0.0" to 11,
+            "172.64.0.0" to 10,
+            "172.128.0.0" to 9,
+            "173.0.0.0" to 8,
+            "174.0.0.0" to 7,
+            "176.0.0.0" to 4,
+            "192.0.0.0" to 9,
+            "192.128.0.0" to 11,
+            "192.160.0.0" to 13,
+            "192.169.0.0" to 16,
+            "192.170.0.0" to 15,
+            "192.172.0.0" to 14,
+            "192.176.0.0" to 12,
+            "192.192.0.0" to 10,
+            "193.0.0.0" to 8,
+            "194.0.0.0" to 7,
+            "196.0.0.0" to 6,
+            "200.0.0.0" to 5,
+            "208.0.0.0" to 4
+        )
 
         fun start(context: Context) {
             val intent = Intent(context, Q99VpnService::class.java).apply { action = ACTION_START }
