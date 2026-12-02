@@ -155,8 +155,7 @@ data class Q99Settings(
     // Security / Leak Guard
     val enableDnsLeakGuard: Boolean = true,
     val blockIpv6Traffic: Boolean = true,
-    val enableDnsLeakGuard: Boolean = true,
-    val blockIpv6Traffic: Boolean = true,
+    val preConnectKillSwitch: Boolean = false,
     val bypassLan: Boolean = false
 ) {
     fun getActiveProfileTitle(): String = when (mode) {
