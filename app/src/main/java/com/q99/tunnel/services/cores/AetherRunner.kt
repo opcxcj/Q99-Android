@@ -17,14 +17,13 @@ object AetherRunner {
         supervisor: ProcessSupervisor,
         paths: AppPaths,
         cfg: Q99Settings,
+        aetherPort: Int,
+        psiphonPort: Int,
         log: (String) -> Unit,
         upstreamOverride: String? = null,
         psiphonModeOverride: PsiphonMode? = null
     ): StartResult {
         val configFile = File(paths.aetherDir, "aether.toml")
-        val aetherPort = Q99Settings.sanitizePort(cfg.aetherSocksPort, 1819)
-        val psiphonPort = Q99Settings.sanitizePort(cfg.psiphonSocksPort, 10808)
-
         val args = mutableListOf("--config", configFile.absolutePath)
 
         val env = mutableMapOf(
