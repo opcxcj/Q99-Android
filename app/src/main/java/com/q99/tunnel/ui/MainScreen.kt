@@ -180,7 +180,8 @@ fun MainScreen(vm: TunnelViewModel) {
                     scrollToLogsTrigger = scrollToLogsTrigger,
                     onUpdate = { vm.updateSettings(it) },
                     onClearAetherCache = { vm.clearAetherCache() },
-                    onResetTorCache = { vm.resetTorCache() }
+                    onResetTorCache = { vm.resetTorCache() },
+                    onClearLogs = { vm.clearLogs() }
                 )
             }
         }
