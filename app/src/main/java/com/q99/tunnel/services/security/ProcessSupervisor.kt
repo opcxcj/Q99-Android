@@ -1,12 +1,32 @@
 package com.q99.tunnel.services.security
 
+import android.os.Process as AndroidProcess
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-class ProcessSupervisor {
+class ProcessSupervisor(private val pidFile: File? = null) {
     private val processes = CopyOnWriteArrayList<Process>()
+    private val pidRegex = Regex("""pid=(\d+)""")
+
+    fun cleanupRecordedOrphans() {
+        val file = pidFile ?: return
+        if (!file.exists()) return
+        try {
+            val pids = file.readLines().mapNotNull { it.trim().toIntOrNull() }
+            pids.forEach { pid ->
+                if (pid > 0 && pid != AndroidProcess.myPid()) {
+                    try {
+                        AndroidProcess.killProcess(pid)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            file.delete()
+        } catch (_: Exception) {
+        }
+    }
 
     fun startManaged(
         exeFile: File,
@@ -31,6 +51,7 @@ class ProcessSupervisor {
 
         val proc = pb.start()
         processes.add(proc)
+        recordActivePids()
 
         thread(isDaemon = true, name = "q99-log-${exeFile.name}") {
             try {
@@ -50,12 +71,17 @@ class ProcessSupervisor {
         if (proc == null) return
         processes.remove(proc)
         killGracefully(proc)
+        recordActivePids()
     }
 
     fun stopAll() {
         val snapshot = processes.toList()
         processes.clear()
         snapshot.forEach { killGracefully(it) }
+        try {
+            pidFile?.delete()
+        } catch (_: Exception) {
+        }
     }
 
     fun isRunning(proc: Process?): Boolean {
@@ -67,6 +93,30 @@ class ProcessSupervisor {
         }
     }
 
+    private fun extractPid(proc: Process): Int? {
+        try {
+            val method = Process::class.java.getMethod("pid")
+            val v = method.invoke(proc) as? Long
+            if (v != null && v > 0) return v.toInt()
+        } catch (_: Exception) {
+        }
+        return pidRegex.find(proc.toString())?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    private fun recordActivePids() {
+        val file = pidFile ?: return
+        try {
+            val pids = processes.mapNotNull { extractPid(it) }
+            if (pids.isEmpty()) {
+                file.delete()
+            } else {
+                file.parentFile?.mkdirs()
+                file.writeText(pids.joinToString("\n"))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     private fun cleanupExited() {
         processes.removeAll { !isRunning(it) }
     }
@@ -75,9 +125,9 @@ class ProcessSupervisor {
         try {
             if (proc.isAlive) {
                 proc.destroy()
-                if (!proc.waitFor(900, TimeUnit.MILLISECONDS)) {
+                if (!proc.waitFor(700, TimeUnit.MILLISECONDS)) {
                     proc.destroyForcibly()
-                    proc.waitFor(700, TimeUnit.MILLISECONDS)
+                    proc.waitFor(500, TimeUnit.MILLISECONDS)
                 }
             }
         } catch (_: Exception) {
