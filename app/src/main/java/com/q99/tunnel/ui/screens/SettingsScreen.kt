@@ -578,6 +578,35 @@ fun SettingsScreen(
                         onCheckedChange = { v -> onUpdate { it.copy(blockIpv6Traffic = v) } }
                     )
                 }
+                Column {
+                SectionHeader("Security & Leak Protection")
+                Q99Card {
+                    Q99SwitchRow(
+                        label = "VPN DNS Leak Guard (Force Remote DNS)",
+                        checked = settings.enableDnsLeakGuard,
+                        enabled = unlocked,
+                        onCheckedChange = { v -> onUpdate { it.copy(enableDnsLeakGuard = v) } }
+                    )
+                    Q99SwitchRow(
+                        label = "Block IPv6 Traffic (Prevent IPv6 Leaks)",
+                        checked = settings.blockIpv6Traffic,
+                        enabled = unlocked,
+                        onCheckedChange = { v -> onUpdate { it.copy(blockIpv6Traffic = v) } }
+                    )
+                    Q99SwitchRow(
+                        label = "Pre-Connect Kill-Switch (Block Leaks While Connecting)",
+                        checked = settings.preConnectKillSwitch,
+                        enabled = unlocked,
+                        onCheckedChange = { v -> onUpdate { it.copy(preConnectKillSwitch = v) } }
+                    )
+                    Q99SwitchRow(
+                        label = "Bypass LAN / Local Network (192.168.x.x, 10.x.x.x)",
+                        checked = settings.bypassLan,
+                        enabled = unlocked,
+                        onCheckedChange = { v -> onUpdate { it.copy(bypassLan = v) } }
+                    )
+                }
+            }
             }
         }
 
