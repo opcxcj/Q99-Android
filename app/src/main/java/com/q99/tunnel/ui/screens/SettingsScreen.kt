@@ -1,5 +1,10 @@
 package com.q99.tunnel.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +47,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.q99.tunnel.BuildConfig
 import com.q99.tunnel.models.AetherProtocol
 import com.q99.tunnel.models.AppColorTheme
@@ -59,7 +69,6 @@ import com.q99.tunnel.ui.components.Q99TextField
 import com.q99.tunnel.ui.components.SectionHeader
 import com.q99.tunnel.ui.theme.Q99Theme
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.width
 
 private data class CountryOption(val code: String, val label: String)
 
@@ -123,6 +132,20 @@ fun SettingsScreen(
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     val unlocked = state == ConnectionState.Disconnected
+
+    var ignoringBatteryOpt by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                ignoringBatteryOpt = isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
+        }
+    }
 
     LaunchedEffect(scrollToLogsTrigger) {
         if (scrollToLogsTrigger > 0) {
@@ -192,6 +215,64 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Background & Keep Alive (always unlocked)
+        Column {
+            SectionHeader("Background & Lock-Screen Persistence")
+            Q99Card {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Unrestricted Background Mode",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.textPrimary
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (ignoringBatteryOpt) {
+                                "Allowed — VPN stays active when screen locks or app is closed."
+                            } else {
+                                "Recommended — prevents Android Doze from disconnecting VPN when locked."
+                            },
+                            fontSize = 11.sp,
+                            color = c.textSecondary
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (ignoringBatteryOpt) c.successSoft else c.warningSoft)
+                            .border(
+                                1.dp,
+                                if (ignoringBatteryOpt) c.success else c.warning,
+                                RoundedCornerShape(6.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (ignoringBatteryOpt) "Active ✓" else "Restricted",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (ignoringBatteryOpt) c.success else c.warning
+                        )
+                    }
+                }
+
+                if (!ignoringBatteryOpt) {
+                    Spacer(Modifier.height(10.dp))
+                    Q99Button(
+                        text = "Allow Unrestricted Background",
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { requestIgnoreBatteryOptimizations(context) }
+                    )
                 }
             }
         }
@@ -476,7 +557,7 @@ fun SettingsScreen(
                 SectionHeader("Security & Leak Protection")
                 Q99Card {
                     Q99SwitchRow(
-                        label = "VPN DNS Leak Guard (Enforce Tunnel DNS)",
+                        label = "VPN DNS Leak Guard (Force Remote DNS)",
                         checked = settings.enableDnsLeakGuard,
                         enabled = unlocked,
                         onCheckedChange = { v -> onUpdate { it.copy(enableDnsLeakGuard = v) } }
@@ -639,6 +720,34 @@ fun SettingsScreen(
     }
 }
 
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    return try {
+        val pm = context.getSystemService(PowerManager::class.java)
+        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    } catch (_: Exception) {
+        false
+    }
+}
+
+private fun requestIgnoreBatteryOptimizations(context: Context) {
+    try {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        try {
+            val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallback)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Open system Battery settings to allow unrestricted usage.", Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
 @Composable
 private fun Q99IntField(
     label: String,
@@ -647,7 +756,12 @@ private fun Q99IntField(
     enabled: Boolean,
     modifier: Modifier = Modifier
 ) {
-    var text by remember(value) { mutableStateOf(value.toString()) }
+    var text by remember { mutableStateOf(value.toString()) }
+    LaunchedEffect(value) {
+        if (text.isNotEmpty() && text.toIntOrNull() != value) {
+            text = value.toString()
+        }
+    }
     Q99TextField(
         label = label,
         value = text,
