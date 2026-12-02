@@ -51,6 +51,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 
+val context = LocalContext.current
+val clipboard = LocalClipboardManager.current
+
 @Composable
 fun HomeScreen(
     settings: Q99Settings,
