@@ -254,6 +254,11 @@ fun HomeScreen(
                         .clip(RoundedCornerShape(10.dp))
                         .background(c.surface)
                         .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            val cleanIp = exitAddress.substringBefore(" ·").trim()
+                            clipboard.setText(AnnotatedString(cleanIp))
+                            Toast.makeText(context, "Copied: $cleanIp", Toast.LENGTH_SHORT).show()
+                        }
                         .padding(horizontal = 16.dp, vertical = 7.dp)
                 ) {
                     Text(
