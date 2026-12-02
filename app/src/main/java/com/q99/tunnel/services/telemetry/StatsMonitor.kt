@@ -13,10 +13,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.net.HttpURLConnection
+import java.io.EOFException
+import java.io.InputStream
 import java.net.InetSocketAddress
-import java.net.Proxy
-import java.net.URL
+import java.net.Socket
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 class StatsMonitor(private val isConnected: () -> Boolean) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -120,7 +123,6 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
                         }
                     }
 
-                    // وقتی برنامه روی صفحه باز است هر ۵ ثانیه پینگ بگیر (در پس‌زمینه کاملاً خاموش می‌شود)
                     if (tick % 5 == 0 && !pingInFlight) {
                         pingInFlight = true
                         launch { updatePing() }
@@ -140,36 +142,97 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
         }
     }
 
-    private fun socksProxy(): Proxy =
-        Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))
+    /**
+     * اتصال مستقیم به SOCKS5 لوکال با آدرس‌دهی نوع 0x03 (Remote DNS)
+     * تا هیچ درخواست DNS از خود اپلیکیشن به شبکه عادی (ISP) نشت نکند.
+     */
+    private fun openSocks5TunnelSocket(targetHost: String, targetPort: Int, timeoutMs: Int): Socket {
+        val s = Socket()
+        try {
+            s.soTimeout = timeoutMs
+            s.connect(InetSocketAddress("127.0.0.1", socksPort), timeoutMs)
+            val out = s.getOutputStream()
+            val inp = s.getInputStream()
 
-    private fun httpGetThroughTunnel(urlStr: String, timeoutMs: Int = 5000): Pair<Int, String> {
-        val conn = (URL(urlStr).openConnection(socksProxy()) as HttpURLConnection).apply {
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Q99-Android")
+            out.write(byteArrayOf(0x05, 0x01, 0x00))
+            out.flush()
+            val greet = ByteArray(2)
+            readExact(inp, greet)
+            check(greet[0] == 0x05.toByte() && greet[1] == 0x00.toByte()) { "SOCKS5 auth failed" }
+
+            val hostBytes = targetHost.toByteArray(Charsets.US_ASCII)
+            val req = ByteArray(4 + 1 + hostBytes.size + 2)
+            req[0] = 0x05
+            req[1] = 0x01
+            req[2] = 0x00
+            req[3] = 0x03
+            req[4] = hostBytes.size.toByte()
+            System.arraycopy(hostBytes, 0, req, 5, hostBytes.size)
+            req[req.size - 2] = (targetPort shr 8).toByte()
+            req[req.size - 1] = (targetPort and 0xFF).toByte()
+            out.write(req)
+            out.flush()
+
+            val head = ByteArray(4)
+            readExact(inp, head)
+            check(head[0] == 0x05.toByte() && head[1] == 0x00.toByte()) { "SOCKS5 connect failed" }
+
+            val addrLen = when (head[3].toInt() and 0xFF) {
+                1 -> 4
+                4 -> 16
+                3 -> {
+                    val b = inp.read()
+                    if (b < 0) throw EOFException()
+                    b
+                }
+                else -> throw IllegalStateException("Unknown ATYP")
+            }
+            readExact(inp, ByteArray(addrLen + 2))
+            return s
+        } catch (t: Throwable) {
+            try { s.close() } catch (_: Exception) {}
+            throw t
         }
-        return try {
-            val code = conn.responseCode
-            val body = if (code in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else ""
-            code to body
-        } finally {
-            conn.disconnect()
+    }
+
+    private fun httpsGetViaSocks5(host: String, path: String, timeoutMs: Int = 5500): String? {
+        val raw = openSocks5TunnelSocket(host, 443, timeoutMs)
+        val ssl = SSLSocketFactory.getDefault().createSocket(raw, host, 443, true) as SSLSocket
+        return ssl.use { sock ->
+            sock.soTimeout = timeoutMs
+            sock.startHandshake()
+            if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, sock.session)) {
+                return null
+            }
+            val req = "GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Q99-Android\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+            sock.outputStream.write(req.toByteArray(Charsets.US_ASCII))
+            sock.outputStream.flush()
+
+            val full = sock.inputStream.bufferedReader(Charsets.UTF_8).readText()
+            val headerEnd = full.indexOf("\r\n\r\n")
+            if (headerEnd < 0) return null
+            val statusLine = full.substringBefore("\r\n")
+            if (!statusLine.contains(" 200 ")) return null
+            full.substring(headerEnd + 4)
         }
     }
 
     private fun updatePing() {
         try {
-            if (!isConnected() || !uiVisible) {
-                return
+            if (!isConnected() || !uiVisible) return
+            val raw = openSocks5TunnelSocket("cp.cloudflare.com", 80, 4500)
+            raw.use { sock ->
+                val start = System.currentTimeMillis()
+                val req = "GET /generate_204 HTTP/1.1\r\nHost: cp.cloudflare.com\r\nUser-Agent: Q99-Ping\r\nConnection: close\r\n\r\n"
+                sock.outputStream.write(req.toByteArray(Charsets.US_ASCII))
+                sock.outputStream.flush()
+
+                val buf = ByteArray(64)
+                val read = sock.inputStream.read(buf)
+                val elapsed = (System.currentTimeMillis() - start).toInt()
+                val line = if (read > 0) String(buf, 0, read, Charsets.US_ASCII) else ""
+                lastPingMs = if (line.contains(" 204 ") || line.contains(" 200 ")) elapsed else null
             }
-            val start = System.currentTimeMillis()
-            val (code, _) = httpGetThroughTunnel("https://cp.cloudflare.com/generate_204", 4500)
-            val elapsed = (System.currentTimeMillis() - start).toInt()
-            lastPingMs = if (code in 200..299) elapsed else null
         } catch (_: Exception) {
             lastPingMs = null
         } finally {
@@ -190,48 +253,52 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
         if (isConnected()) _exitAddress.value = "IP unavailable"
     }
 
-    private fun tryCloudflareTrace(): String? {
-        return try {
-            val (code, body) = httpGetThroughTunnel("https://1.1.1.1/cdn-cgi/trace")
-            if (code !in 200..299) return null
-            var ip: String? = null
-            var loc: String? = null
-            body.lines().forEach { line ->
-                when {
-                    line.startsWith("ip=") -> ip = line.substring(3).trim()
-                    line.startsWith("loc=") -> loc = line.substring(4).trim()
-                }
+    private fun tryCloudflareTrace(): String? = try {
+        val body = httpsGetViaSocks5("1.1.1.1", "/cdn-cgi/trace") ?: return null
+        var ip: String? = null
+        var loc: String? = null
+        body.lines().forEach { line ->
+            when {
+                line.startsWith("ip=") -> ip = line.substring(3).trim()
+                line.startsWith("loc=") -> loc = line.substring(4).trim()
             }
-            if (!ip.isNullOrBlank()) {
-                if (!loc.isNullOrBlank()) "$ip · ${loc!!.uppercase()}" else ip
-            } else null
-        } catch (_: Exception) {
-            null
         }
+        if (!ip.isNullOrBlank()) {
+            if (!loc.isNullOrBlank()) "$ip · ${loc!!.uppercase()}" else ip
+        } else null
+    } catch (_: Exception) {
+        null
     }
 
-    private fun tryIpWhoIs(): String? {
-        return try {
-            val (code, json) = httpGetThroughTunnel("https://ipwho.is/")
-            if (code !in 200..299) return null
-            val obj = JSONObject(json)
-            if (!obj.optBoolean("success", true)) return null
-            val ip = obj.optString("ip", "")
-            val cc = obj.optString("country_code", "")
-            if (ip.isNotBlank()) {
-                if (cc.isNotBlank()) "$ip · ${cc.uppercase()}" else ip
-            } else null
-        } catch (_: Exception) {
-            null
-        }
+    private fun tryIpWhoIs(): String? = try {
+        val json = httpsGetViaSocks5("ipwho.is", "/") ?: return null
+        val start = json.indexOf('{')
+        val end = json.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val obj = JSONObject(json.substring(start, end + 1))
+        if (!obj.optBoolean("success", true)) return null
+        val ip = obj.optString("ip", "")
+        val cc = obj.optString("country_code", "")
+        if (ip.isNotBlank()) {
+            if (cc.isNotBlank()) "$ip · ${cc.uppercase()}" else ip
+        } else null
+    } catch (_: Exception) {
+        null
     }
 
-    private fun tryIpify(): String? {
-        return try {
-            val (code, ip) = httpGetThroughTunnel("https://api.ipify.org")
-            if (code in 200..299 && ip.isNotBlank()) ip.trim() else null
-        } catch (_: Exception) {
-            null
+    private fun tryIpify(): String? = try {
+        val ip = httpsGetViaSocks5("api.ipify.org", "/")?.trim() ?: return null
+        ip.takeIf { it.isNotBlank() && it.length <= 45 }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun readExact(inp: InputStream, buf: ByteArray) {
+        var offset = 0
+        while (offset < buf.size) {
+            val n = inp.read(buf, offset, buf.size - offset)
+            if (n < 0) throw EOFException()
+            offset += n
         }
     }
 }
