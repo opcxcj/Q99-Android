@@ -486,6 +486,15 @@ fun SettingsScreen(
                             Q99Dropdown("Log Level", LogLevels, settings.aetherLogLevel.takeIf { it in LogLevels } ?: "info", { it }, { v -> onUpdate { it.copy(aetherLogLevel = v) } }, unlocked, modifier = Modifier.weight(1f))
                         }
                         Q99SwitchRow("Auto Re-provision Identity on Refusal", settings.autoReprovision, unlocked) { v -> onUpdate { it.copy(autoReprovision = v) } }
+
+                        Spacer(Modifier.height(8.dp))
+                        Q99Expander("Local SOCKS5 Ports (Advanced)") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Q99IntField("Aether", settings.aetherSocksPort, { n -> onUpdate { it.copy(aetherSocksPort = n.coerceIn(1024, 65535)) } }, unlocked, Modifier.weight(1f))
+                            Q99IntField("Psiphon", settings.psiphonSocksPort, { n -> onUpdate { it.copy(psiphonSocksPort = n.coerceIn(1024, 65535)) } }, unlocked, Modifier.weight(1f))
+                            Q99IntField("Tor", settings.torSocksPort, { n -> onUpdate { it.copy(torSocksPort = n.coerceIn(1024, 65535)) } }, unlocked, Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
