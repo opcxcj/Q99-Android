@@ -197,7 +197,8 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
 
     private fun httpsGetViaSocks5(host: String, path: String, timeoutMs: Int = 5500): String? {
         val raw = openSocks5TunnelSocket(host, 443, timeoutMs)
-        val ssl = SSLSocketFactory.getDefault().createSocket(raw, host, 443, true) as SSLSocket
+        val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+        val ssl = factory.createSocket(raw, host, 443, true) as SSLSocket
         return ssl.use { sock ->
             sock.soTimeout = timeoutMs
             sock.startHandshake()
@@ -253,44 +254,50 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
         if (isConnected()) _exitAddress.value = "IP unavailable"
     }
 
-    private fun tryCloudflareTrace(): String? = try {
-        val body = httpsGetViaSocks5("1.1.1.1", "/cdn-cgi/trace") ?: return null
-        var ip: String? = null
-        var loc: String? = null
-        body.lines().forEach { line ->
-            when {
-                line.startsWith("ip=") -> ip = line.substring(3).trim()
-                line.startsWith("loc=") -> loc = line.substring(4).trim()
+    private fun tryCloudflareTrace(): String? {
+        return try {
+            val body = httpsGetViaSocks5("1.1.1.1", "/cdn-cgi/trace") ?: return null
+            var ip: String? = null
+            var loc: String? = null
+            body.lines().forEach { line ->
+                when {
+                    line.startsWith("ip=") -> ip = line.substring(3).trim()
+                    line.startsWith("loc=") -> loc = line.substring(4).trim()
+                }
             }
+            if (!ip.isNullOrBlank()) {
+                if (!loc.isNullOrBlank()) "$ip · ${loc!!.uppercase()}" else ip
+            } else null
+        } catch (_: Exception) {
+            null
         }
-        if (!ip.isNullOrBlank()) {
-            if (!loc.isNullOrBlank()) "$ip · ${loc!!.uppercase()}" else ip
-        } else null
-    } catch (_: Exception) {
-        null
     }
 
-    private fun tryIpWhoIs(): String? = try {
-        val json = httpsGetViaSocks5("ipwho.is", "/") ?: return null
-        val start = json.indexOf('{')
-        val end = json.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        val obj = JSONObject(json.substring(start, end + 1))
-        if (!obj.optBoolean("success", true)) return null
-        val ip = obj.optString("ip", "")
-        val cc = obj.optString("country_code", "")
-        if (ip.isNotBlank()) {
-            if (cc.isNotBlank()) "$ip · ${cc.uppercase()}" else ip
-        } else null
-    } catch (_: Exception) {
-        null
+    private fun tryIpWhoIs(): String? {
+        return try {
+            val json = httpsGetViaSocks5("ipwho.is", "/") ?: return null
+            val start = json.indexOf('{')
+            val end = json.lastIndexOf('}')
+            if (start < 0 || end <= start) return null
+            val obj = JSONObject(json.substring(start, end + 1))
+            if (!obj.optBoolean("success", true)) return null
+            val ip = obj.optString("ip", "")
+            val cc = obj.optString("country_code", "")
+            if (ip.isNotBlank()) {
+                if (cc.isNotBlank()) "$ip · ${cc.uppercase()}" else ip
+            } else null
+        } catch (_: Exception) {
+            null
+        }
     }
 
-    private fun tryIpify(): String? = try {
-        val ip = httpsGetViaSocks5("api.ipify.org", "/")?.trim() ?: return null
-        ip.takeIf { it.isNotBlank() && it.length <= 45 }
-    } catch (_: Exception) {
-        null
+    private fun tryIpify(): String? {
+        return try {
+            val ip = httpsGetViaSocks5("api.ipify.org", "/")?.trim() ?: return null
+            ip.takeIf { it.isNotBlank() && it.length <= 45 }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun readExact(inp: InputStream, buf: ByteArray) {
