@@ -19,10 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -38,13 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -52,10 +49,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.q99.tunnel.BuildConfig
 import com.q99.tunnel.models.AetherProtocol
-import com.q99.tunnel.models.AppColorTheme
+import com.q99.tunnel.models.AppThemePreset
 import com.q99.tunnel.models.ConnectionState
 import com.q99.tunnel.models.CoreMode
-import com.q99.tunnel.models.DarkAppColorTheme
 import com.q99.tunnel.models.IpScanMode
 import com.q99.tunnel.models.PsiphonMode
 import com.q99.tunnel.models.Q99Settings
@@ -68,7 +64,10 @@ import com.q99.tunnel.ui.components.Q99SwitchRow
 import com.q99.tunnel.ui.components.Q99TextField
 import com.q99.tunnel.ui.components.SectionHeader
 import com.q99.tunnel.ui.theme.Q99Theme
+import com.q99.tunnel.ui.theme.TexturedThemeBackground
+import com.q99.tunnel.ui.theme.paletteFor
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.width
 
 private data class CountryOption(val code: String, val label: String)
 
@@ -162,58 +161,50 @@ fun SettingsScreen(
             .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Appearance & Theme (always unlocked)
+        // Appearance & Textured Themes (always unlocked)
         Column {
-            SectionHeader("Appearance & Theme")
+            SectionHeader("Theme & Atmosphere")
             Q99Card {
-                Q99SwitchRow(
-                    label = "Dark Mode",
-                    checked = settings.isDarkMode,
-                    onCheckedChange = { dark -> onUpdate { it.copy(isDarkMode = dark) } }
+                Text(
+                    text = "Select App Theme",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.textPrimary
                 )
-                Spacer(Modifier.height(8.dp))
-                if (!settings.isDarkMode) {
-                    Text(
-                        "Light Mode Accent Color",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = c.textPrimary
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AppColorTheme.entries.forEach { theme ->
-                            ColorSwatchButton(
-                                label = theme.label,
-                                dotColor = Color(theme.previewHex),
-                                selected = settings.colorTheme == theme,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onUpdate { it.copy(colorTheme = theme) } }
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        "Dark Mode Color Palette",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = c.textPrimary
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        DarkAppColorTheme.entries.forEach { theme ->
-                            ColorSwatchButton(
-                                label = theme.label,
-                                dotColor = Color(theme.previewHex),
-                                selected = settings.darkColorTheme == theme,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onUpdate { it.copy(darkColorTheme = theme) } }
-                            )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Applies full textured gradient, glass cards & accent across the entire app.",
+                    fontSize = 11.sp,
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(10.dp))
+
+                val presets = AppThemePreset.entries
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    presets.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { preset ->
+                                ThemePreviewTile(
+                                    preset = preset,
+                                    selected = settings.themePreset == preset,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        onUpdate { cur ->
+                                            cur.copy(
+                                                themePreset = preset,
+                                                lastLightTheme = if (!preset.isDark) preset else cur.lastLightTheme,
+                                                lastDarkTheme = if (preset.isDark) preset else cur.lastDarkTheme
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -770,6 +761,68 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun ThemePreviewTile(
+    preset: AppThemePreset,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val activeColors = Q99Theme.colors
+    val previewColors = remember(preset) { paletteFor(preset) }
+
+    Box(
+        modifier = modifier
+            .height(66.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) activeColors.accent else activeColors.border,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        TexturedThemeBackground(
+            modifier = Modifier.fillMaxSize(),
+            colors = previewColors,
+            animateTextureSwitch = false
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(previewColors.surface)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = if (preset.isDark) "Dark" else "Light",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = previewColors.textSecondary
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(previewColors.surface)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = preset.title,
+                    fontSize = 9.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) previewColors.accent else previewColors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
     return try {
         val pm = context.getSystemService(PowerManager::class.java)
@@ -876,41 +929,6 @@ private fun AboutCoreRow(
             text = "↗",
             fontSize = 12.sp,
             color = c.textSecondary
-        )
-    }
-}
-
-@Composable
-private fun ColorSwatchButton(
-    label: String,
-    dotColor: Color,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val c = Q99Theme.colors
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) c.accentSoft else c.surfaceAlt)
-            .border(1.dp, if (selected) c.accent else c.border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 7.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .size(14.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-                .border(1.dp, c.border, CircleShape)
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = label,
-            fontSize = 9.5.sp,
-            color = c.textPrimary,
-            maxLines = 1
         )
     }
 }
