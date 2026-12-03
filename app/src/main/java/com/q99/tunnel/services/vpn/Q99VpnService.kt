@@ -24,13 +24,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.InetAddress
 
 class Q99VpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -38,6 +39,7 @@ class Q99VpnService : VpnService() {
     private var connectJob: Job? = null
     private var tunInterface: ParcelFileDescriptor? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var userStopRequested = false
 
     override fun onCreate() {
         super.onCreate()
@@ -48,6 +50,7 @@ class Q99VpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == ACTION_STOP) {
+            userStopRequested = true
             setShouldStayConnected(false)
             stopVpnAndService()
             return START_NOT_STICKY
@@ -62,6 +65,7 @@ class Q99VpnService : VpnService() {
         }
 
         if (action == ACTION_START || isAlwaysOn || isStickyRestart) {
+            userStopRequested = false
             setShouldStayConnected(true)
             val cfg = TunnelRuntime.settingsStore.load()
             startForeground(NOTIFICATION_ID, buildNotification("Connecting...", cfg.getActiveProfileTitle()))
@@ -78,6 +82,7 @@ class Q99VpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        userStopRequested = true
         setShouldStayConnected(false)
         TunnelRuntime.orchestrator.log("VPN permission revoked by system.")
         stopVpnAndService()
@@ -96,25 +101,23 @@ class Q99VpnService : VpnService() {
         TunnelRuntime.setError(null)
         connectJob = serviceScope.launch {
             stateMutex.withLock {
+                if (userStopRequested) {
+                    cleanupAndStopInternal()
+                    return@withLock
+                }
                 try {
                     if (cfg.preConnectKillSwitch) {
                         startConnectingShield(cfg)
                     }
                     val socksPort = TunnelRuntime.orchestrator.startCoresAndVerify(cfg)
+                    if (userStopRequested) {
+                        cleanupAndStopInternal()
+                        return@withLock
+                    }
                     startTunBridge(cfg, socksPort)
                     registerNetworkMonitor()
                     TunnelRuntime.setConnectedNow()
-                    TunnelRuntime.orchestrator.markTunActive(
-                        onReconnecting = {
-                            updateNotification("Reconnecting...", cfg.getActiveProfileTitle())
-                            Q99TileService.requestUpdate(this@Q99VpnService)
-                        },
-                        onUnexpectedDrop = { reconnectCfg ->
-                            stateMutex.withLock {
-                                onTunnelReconnected(reconnectCfg)
-                            }
-                        }
-                    )
+                    activateWatchdogFor(cfg)
                     TunnelRuntime.statsMonitor.start(socksPort)
                     updateNotification("Connected", cfg.getActiveProfileTitle())
                     Q99TileService.requestUpdate(this@Q99VpnService)
@@ -130,20 +133,37 @@ class Q99VpnService : VpnService() {
         }
     }
 
-    private suspend fun onTunnelReconnected(reconnectCfg: Q99Settings) {
-        val port = TunnelRuntime.orchestrator.activeSocksPort
-        startTunBridge(reconnectCfg, port)
+    private fun activateWatchdogFor(cfg: Q99Settings) {
         TunnelRuntime.orchestrator.markTunActive(
             onReconnecting = {
-                updateNotification("Reconnecting...", reconnectCfg.getActiveProfileTitle())
+                updateNotification("Reconnecting...", cfg.getActiveProfileTitle())
                 Q99TileService.requestUpdate(this@Q99VpnService)
             },
-            onUnexpectedDrop = { nextCfg ->
+            onUnexpectedDrop = { reconnectCfg ->
                 stateMutex.withLock {
-                    onTunnelReconnected(nextCfg)
+                    if (!userStopRequested) {
+                        onTunnelReconnected(reconnectCfg)
+                    }
+                }
+            },
+            onReconnectFailed = { reason ->
+                serviceScope.launch {
+                    stateMutex.withLock {
+                        setShouldStayConnected(false)
+                        if (!userStopRequested) {
+                            TunnelRuntime.setError(reason)
+                        }
+                        cleanupAndStopInternal()
+                    }
                 }
             }
         )
+    }
+
+    private fun onTunnelReconnected(reconnectCfg: Q99Settings) {
+        val port = TunnelRuntime.orchestrator.activeSocksPort
+        startTunBridge(reconnectCfg, port)
+        activateWatchdogFor(reconnectCfg)
         TunnelRuntime.statsMonitor.start(port)
         updateNotification("Connected", reconnectCfg.getActiveProfileTitle())
         Q99TileService.requestUpdate(this@Q99VpnService)
@@ -213,9 +233,6 @@ class Q99VpnService : VpnService() {
             builder.addRoute("0.0.0.0", 0)
         }
 
-        // در هر دو حالت IPv6 را داخل TUN می‌بریم:
-        // اگر Block IPv6 روشن باشد، hev بدون ipv6 آن را مسدود می‌کند؛
-        // اگر خاموش باشد، hev آن را از داخل تانل عبور می‌دهد تا به ISP نشت نکند.
         builder.addAddress("fdfe:dcba:9876::1", 126)
         builder.addRoute("::", 0)
 
@@ -373,7 +390,7 @@ class Q99VpnService : VpnService() {
         }
     }
 
-    private suspend fun cleanupAndStopInternal() {
+    private suspend fun cleanupAndStopInternal() = withContext(NonCancellable) {
         unregisterNetworkMonitor()
         TunnelRuntime.clearConnectedTimestamp()
         TunnelRuntime.statsMonitor.stop()
@@ -395,11 +412,11 @@ class Q99VpnService : VpnService() {
     }
 
     private fun isValidIpv4(ip: String): Boolean {
-        return try {
-            val addr = InetAddress.getByName(ip)
-            addr.address.size == 4 && ip.count { it == '.' } == 3
-        } catch (_: Exception) {
-            false
+        val parts = ip.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            val n = part.toIntOrNull() ?: return false
+            n in 0..255 && part == n.toString()
         }
     }
 
