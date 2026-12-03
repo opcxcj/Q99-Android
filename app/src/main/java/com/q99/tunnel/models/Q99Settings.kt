@@ -44,30 +44,37 @@ enum class PsiphonMode(val label: String) {
     Direct("direct")
 }
 
-@Serializable
-enum class AppColorTheme(val label: String, val previewHex: Long) {
-    OceanBlue("Ocean", 0xFF38BDF8),
-    Emerald("Mint", 0xFF10B981),
-    Violet("Violet", 0xFF8B5CF6),
-    Amber("Amber", 0xFFF59E0B),
-    Crimson("Rose", 0xFFF43F5E)
+enum class ThemeTexture {
+    None,
+    LedMatrix,
+    FlutedGlass,
+    HexDots,
+    Engraving,
+    TriangleDots
 }
 
 @Serializable
-enum class DarkAppColorTheme(val label: String, val previewHex: Long) {
-    PureWhite("White", 0xFFFFFFFF),
-    ElectricCyan("Cyan", 0xFF38BDF8),
-    NeonMint("Mint", 0xFF34D399),
-    SoftViolet("Violet", 0xFFA78BFA),
-    WarmGold("Gold", 0xFFFBBF24),
-    CoralRose("Rose", 0xFFFB7185)
+enum class AppThemePreset(
+    val title: String,
+    val isDark: Boolean,
+    val texture: ThemeTexture
+) {
+    ClassicLight("Classic Light", false, ThemeTexture.None),
+    ClassicDark("Classic Dark", true, ThemeTexture.None),
+    AuroraField("Aurora Field", true, ThemeTexture.LedMatrix),
+    KelpForest("Kelp Forest", true, ThemeTexture.FlutedGlass),
+    SageHorizon("Sage Horizon", true, ThemeTexture.HexDots),
+    MossLight("Moss Light", false, ThemeTexture.Engraving),
+    YuzuGrove("Yuzu Grove", false, ThemeTexture.TriangleDots),
+    MidnightOcean("Midnight", true, ThemeTexture.Engraving),
+    CrimsonDusk("Crimson Dusk", true, ThemeTexture.FlutedGlass)
 }
 
 @Serializable
 data class Q99Settings(
-    val isDarkMode: Boolean = false,
-    val colorTheme: AppColorTheme = AppColorTheme.OceanBlue,
-    val darkColorTheme: DarkAppColorTheme = DarkAppColorTheme.PureWhite,
+    val themePreset: AppThemePreset = AppThemePreset.ClassicLight,
+    val lastLightTheme: AppThemePreset = AppThemePreset.MossLight,
+    val lastDarkTheme: AppThemePreset = AppThemePreset.AuroraField,
 
     // Mode & Ports
     val mode: CoreMode = CoreMode.AetherOnly,
