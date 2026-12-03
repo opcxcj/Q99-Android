@@ -16,10 +16,10 @@ import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.q99.tunnel.models.ConnectionState
+import com.q99.tunnel.services.vpn.TunnelRuntime
 import com.q99.tunnel.ui.MainScreen
 import com.q99.tunnel.ui.TunnelViewModel
 import com.q99.tunnel.ui.theme.Q99AppTheme
-import com.q99.tunnel.services.vpn.TunnelRuntime
 
 class MainActivity : ComponentActivity() {
     private var pendingVm: TunnelViewModel? = null
@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
             val vm: TunnelViewModel = viewModel()
             pendingVm = vm
             val settings by vm.settings.collectAsState()
+            val isDark = settings.themePreset.isDark
 
             LaunchedEffect(vm) {
                 vm.vpnConsentRequest.collect { consentIntent ->
@@ -69,14 +70,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(settings.isDarkMode) {
+            LaunchedEffect(isDark) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (settings.isDarkMode) {
+                    statusBarStyle = if (isDark) {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                     },
-                    navigationBarStyle = if (settings.isDarkMode) {
+                    navigationBarStyle = if (isDark) {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
@@ -84,14 +85,22 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            Q99AppTheme(
-                isDark = settings.isDarkMode,
-                lightTheme = settings.colorTheme,
-                darkTheme = settings.darkColorTheme
-            ) {
+            Q99AppTheme(preset = settings.themePreset) {
                 MainScreen(vm)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        TunnelRuntime.ensureInit(this)
+        TunnelRuntime.statsMonitor.setUiVisible(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        TunnelRuntime.ensureInit(this)
+        TunnelRuntime.statsMonitor.setUiVisible(false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -107,17 +116,5 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AUTO_CONNECT = "com.q99.tunnel.EXTRA_AUTO_CONNECT"
-    }
-
-    override fun onStart() {
-        super.onStart()
-        TunnelRuntime.ensureInit(this)
-        TunnelRuntime.statsMonitor.setUiVisible(true)
-    }
-
-    override fun onStop() {
-        super.onStop()
-        TunnelRuntime.ensureInit(this)
-        TunnelRuntime.statsMonitor.setUiVisible(false)
     }
 }
