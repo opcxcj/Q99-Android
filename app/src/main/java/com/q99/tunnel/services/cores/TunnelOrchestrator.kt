@@ -88,12 +88,13 @@ class TunnelOrchestrator(private val paths: AppPaths) {
 
     fun markTunActive(
         onReconnecting: () -> Unit,
-        onUnexpectedDrop: suspend (Q99Settings) -> Unit
+        onUnexpectedDrop: suspend (Q99Settings) -> Unit,
+        onReconnectFailed: suspend (String) -> Unit
     ) {
         reportProgress(100, "Verified & Protected")
         setState(ConnectionState.Connected)
         log("Q99 tunnel verified and active (Q99Tun).")
-        startWatchdog(onReconnecting, onUnexpectedDrop)
+        startWatchdog(onReconnecting, onUnexpectedDrop, onReconnectFailed)
     }
 
     fun cancelOngoingProbes() {
@@ -127,6 +128,14 @@ class TunnelOrchestrator(private val paths: AppPaths) {
             log("Cleared $removed cached gateway file(s).")
         }
         return removed
+    }
+
+    fun clearLogs() {
+        synchronized(logLock) {
+            logBuffer.clear()
+            recentErrors.clear()
+            _logs.value = ""
+        }
     }
 
     private suspend fun startCoresInternal(cfg: Q99Settings, isAutoReconnect: Boolean): Int {
@@ -257,7 +266,8 @@ class TunnelOrchestrator(private val paths: AppPaths) {
 
     private fun startWatchdog(
         onReconnecting: () -> Unit,
-        onUnexpectedDrop: suspend (Q99Settings) -> Unit
+        onUnexpectedDrop: suspend (Q99Settings) -> Unit,
+        onReconnectFailed: suspend (String) -> Unit
     ) {
         watchdogJob?.cancel()
         watchdogJob = scope.launch {
@@ -277,7 +287,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
                         if (cfg.mode == CoreMode.TorThenPsiphon) "Psiphon core" else "Aether core"
                     } else "Tor core"
                     log("$who exited unexpectedly. Attempting reconnect...")
-                    handleUnexpectedDrop(cfg, onReconnecting, onUnexpectedDrop)
+                    handleUnexpectedDrop(cfg, onReconnecting, onUnexpectedDrop, onReconnectFailed)
                     return@launch
                 }
             }
@@ -287,7 +297,8 @@ class TunnelOrchestrator(private val paths: AppPaths) {
     private suspend fun handleUnexpectedDrop(
         cfg: Q99Settings,
         onReconnecting: () -> Unit,
-        onUnexpectedDrop: suspend (Q99Settings) -> Unit
+        onUnexpectedDrop: suspend (Q99Settings) -> Unit,
+        onReconnectFailed: suspend (String) -> Unit
     ) {
         if (userStopping) return
         setState(ConnectionState.Reconnecting)
@@ -315,8 +326,10 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         }
 
         if (!userStopping) {
-            stopAll()
-            _connectionLost.tryEmit("Tunnel connection dropped and automatic reconnect failed.")
+            val reason = "Tunnel connection dropped and automatic reconnect failed."
+            log(reason)
+            _connectionLost.tryEmit(reason)
+            onReconnectFailed(reason)
         }
     }
 
@@ -564,12 +577,5 @@ class TunnelOrchestrator(private val paths: AppPaths) {
 
     private fun formatLastLineHint(): String = synchronized(logLock) {
         if (recentErrors.isEmpty()) "" else " Last log: ${recentErrors.last()}"
-    }
-    fun clearLogs() {
-        synchronized(logLock) {
-            logBuffer.clear()
-            recentErrors.clear()
-            _logs.value = ""
-        }
     }
 }
