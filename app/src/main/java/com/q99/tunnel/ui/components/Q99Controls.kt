@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,13 +40,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.q99.tunnel.ui.theme.Q99Theme
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 
 @Composable
 fun Q99LogoMark(modifier: Modifier = Modifier, strokeColor: Color = Q99Theme.colors.accent) {
@@ -257,7 +256,7 @@ fun <T> Q99Dropdown(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
                 modifier = Modifier
-                    .background(c.surface)
+                    .background(c.menuSurface)
                     .border(1.dp, c.border, RoundedCornerShape(8.dp))
             ) {
                 items.forEach { item ->
@@ -363,7 +362,7 @@ fun Q99Button(
             fontWeight = FontWeight.SemiBold,
             color = when {
                 !enabled -> c.textSecondary
-                primary -> Color.White
+                primary -> if (c.isDark) c.connectedButtonFg else Color.White
                 else -> c.textPrimary
             },
             maxLines = 1,
