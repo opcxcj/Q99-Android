@@ -1,5 +1,6 @@
 package com.q99.tunnel.services.telemetry
 
+import android.net.InetAddresses
 import com.q99.tunnel.models.TrafficStats
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.InputStream
 import java.net.InetSocketAddress
@@ -142,10 +144,6 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
         }
     }
 
-    /**
-     * اتصال مستقیم به SOCKS5 لوکال با آدرس‌دهی نوع 0x03 (Remote DNS)
-     * تا هیچ درخواست DNS از خود اپلیکیشن به شبکه عادی (ISP) نشت نکند.
-     */
     private fun openSocks5TunnelSocket(targetHost: String, targetPort: Int, timeoutMs: Int): Socket {
         val s = Socket()
         try {
@@ -209,13 +207,57 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
             sock.outputStream.write(req.toByteArray(Charsets.US_ASCII))
             sock.outputStream.flush()
 
-            val full = sock.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            val headerEnd = full.indexOf("\r\n\r\n")
-            if (headerEnd < 0) return null
-            val statusLine = full.substringBefore("\r\n")
+            val allBytes = sock.inputStream.readBytes()
+            val sepIdx = findHeaderEnd(allBytes)
+            if (sepIdx < 0) return null
+
+            val headers = String(allBytes, 0, sepIdx, Charsets.US_ASCII)
+            val statusLine = headers.substringBefore("\r\n")
             if (!statusLine.contains(" 200 ")) return null
-            full.substring(headerEnd + 4)
+
+            val bodyStart = sepIdx + 4
+            val isChunked = headers.contains("transfer-encoding: chunked", ignoreCase = true)
+            val bodyBytes = if (isChunked) {
+                decodeChunkedBytes(allBytes, bodyStart)
+            } else {
+                allBytes.copyOfRange(bodyStart, allBytes.size)
+            }
+            String(bodyBytes, Charsets.UTF_8)
         }
+    }
+
+    private fun findHeaderEnd(data: ByteArray): Int {
+        for (i in 0..(data.size - 4)) {
+            if (data[i] == 13.toByte() && data[i + 1] == 10.toByte() &&
+                data[i + 2] == 13.toByte() && data[i + 3] == 10.toByte()
+            ) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun decodeChunkedBytes(data: ByteArray, startOffset: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        var pos = startOffset
+        while (pos < data.size) {
+            var lineEnd = -1
+            for (i in pos until (data.size - 1)) {
+                if (data[i] == 13.toByte() && data[i + 1] == 10.toByte()) {
+                    lineEnd = i
+                    break
+                }
+            }
+            if (lineEnd < 0) break
+            val sizeHex = String(data, pos, lineEnd - pos, Charsets.US_ASCII).substringBefore(';').trim()
+            val chunkSize = sizeHex.toIntOrNull(16) ?: break
+            if (chunkSize == 0) break
+            val chunkStart = lineEnd + 2
+            val chunkEnd = (chunkStart + chunkSize).coerceAtMost(data.size)
+            out.write(data, chunkStart, chunkEnd - chunkStart)
+            pos = chunkEnd + 2
+        }
+        return out.toByteArray()
     }
 
     private fun updatePing() {
@@ -265,9 +307,8 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
                     line.startsWith("loc=") -> loc = line.substring(4).trim()
                 }
             }
-            if (!ip.isNullOrBlank()) {
-                if (!loc.isNullOrBlank()) "$ip · ${loc!!.uppercase()}" else ip
-            } else null
+            val validIp = ip?.takeIf { InetAddresses.isNumericAddress(it) } ?: return null
+            if (!loc.isNullOrBlank()) "$validIp · ${loc!!.uppercase()}" else validIp
         } catch (_: Exception) {
             null
         }
@@ -281,9 +322,9 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
             if (start < 0 || end <= start) return null
             val obj = JSONObject(json.substring(start, end + 1))
             if (!obj.optBoolean("success", true)) return null
-            val ip = obj.optString("ip", "")
-            val cc = obj.optString("country_code", "")
-            if (ip.isNotBlank()) {
+            val ip = obj.optString("ip", "").trim()
+            val cc = obj.optString("country_code", "").trim()
+            if (InetAddresses.isNumericAddress(ip)) {
                 if (cc.isNotBlank()) "$ip · ${cc.uppercase()}" else ip
             } else null
         } catch (_: Exception) {
@@ -294,7 +335,7 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
     private fun tryIpify(): String? {
         return try {
             val ip = httpsGetViaSocks5("api.ipify.org", "/")?.trim() ?: return null
-            ip.takeIf { it.isNotBlank() && it.length <= 45 }
+            ip.takeIf { InetAddresses.isNumericAddress(it) }
         } catch (_: Exception) {
             null
         }
