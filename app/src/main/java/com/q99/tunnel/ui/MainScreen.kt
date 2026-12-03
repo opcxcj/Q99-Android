@@ -32,10 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.q99.tunnel.BuildConfig
+import com.q99.tunnel.models.AppThemePreset
 import com.q99.tunnel.ui.components.Q99LogoMark
 import com.q99.tunnel.ui.screens.HomeScreen
 import com.q99.tunnel.ui.screens.SettingsScreen
 import com.q99.tunnel.ui.theme.Q99Theme
+import com.q99.tunnel.ui.theme.TexturedThemeBackground
 
 @Composable
 fun MainScreen(vm: TunnelViewModel) {
@@ -54,135 +56,148 @@ fun MainScreen(vm: TunnelViewModel) {
     var scrollToLogsTrigger by remember { mutableIntStateOf(0) }
     val settingsScroll = rememberScrollState()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.bg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        // Header: Q Logo + Version + Theme Toggle
-        Row(
+    TexturedThemeBackground(modifier = Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(c.accentSoft)
-                    .border(1.dp, c.accent, RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Q99LogoMark(modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "Q99",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = c.textPrimary
-            )
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(c.surfaceAlt)
-                    .border(1.dp, c.border, RoundedCornerShape(5.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "v${BuildConfig.VERSION_NAME}",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.textSecondary
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-
+            // Header: Q Logo + Version + Quick Dark/Light Theme Switch
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(c.surfaceAlt)
-                    .border(1.dp, c.border, RoundedCornerShape(8.dp))
-                    .clickable { vm.updateSettings { it.copy(isDarkMode = !it.isDarkMode) } }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.accentSoft)
+                        .border(1.dp, c.accent, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Q99LogoMark(modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    text = if (settings.isDarkMode) "☀" else "☾",
-                    fontSize = 12.sp,
+                    text = "Q99",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
                     color = c.textPrimary
                 )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = if (settings.isDarkMode) "Light" else "Dark",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = c.textPrimary
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(c.surfaceAlt)
+                        .border(1.dp, c.border, RoundedCornerShape(5.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.textSecondary
+                    )
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.surfaceAlt)
+                        .border(1.dp, c.border, RoundedCornerShape(8.dp))
+                        .clickable {
+                            vm.updateSettings { cur ->
+                                if (cur.themePreset.isDark) {
+                                    val nextLight = cur.lastLightTheme.takeIf { !it.isDark }
+                                        ?: AppThemePreset.ClassicLight
+                                    cur.copy(themePreset = nextLight, lastDarkTheme = cur.themePreset)
+                                } else {
+                                    val nextDark = cur.lastDarkTheme.takeIf { it.isDark }
+                                        ?: AppThemePreset.ClassicDark
+                                    cur.copy(themePreset = nextDark, lastLightTheme = cur.themePreset)
+                                }
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (c.isDark) "☀" else "☾",
+                        fontSize = 12.sp,
+                        color = c.textPrimary
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (c.isDark) "Light" else "Dark",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.textPrimary
+                    )
+                }
+            }
+
+            // Segmented Top Navigation
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.border, RoundedCornerShape(10.dp))
+                    .padding(3.dp)
+            ) {
+                SegmentTab(
+                    title = "Tunnel",
+                    selected = isHomeTab,
+                    modifier = Modifier.weight(1f),
+                    onClick = { isHomeTab = true }
+                )
+                SegmentTab(
+                    title = "Settings",
+                    selected = !isHomeTab,
+                    modifier = Modifier.weight(1f),
+                    onClick = { isHomeTab = false }
                 )
             }
-        }
 
-        // Segmented Top Navigation
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 6.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(c.surface)
-                .border(1.dp, c.border, RoundedCornerShape(10.dp))
-                .padding(3.dp)
-        ) {
-            SegmentTab(
-                title = "Tunnel",
-                selected = isHomeTab,
-                modifier = Modifier.weight(1f),
-                onClick = { isHomeTab = true }
-            )
-            SegmentTab(
-                title = "Settings",
-                selected = !isHomeTab,
-                modifier = Modifier.weight(1f),
-                onClick = { isHomeTab = false }
-            )
-        }
-
-        // Body
-        Box(modifier = Modifier.weight(1f)) {
-            if (isHomeTab) {
-                HomeScreen(
-                    settings = settings,
-                    state = state,
-                    progress = progress,
-                    stats = stats,
-                    exitAddress = exitIp,
-                    errorMessage = errorMsg,
-                    connectedSinceMs = connectedSince,
-                    activeTunName = activeTun,
-                    onToggleConnect = { vm.toggleConnection() },
-                    onOpenLogs = {
-                        isHomeTab = false
-                        scrollToLogsTrigger++
-                    },
-                    onDismissError = { vm.dismissError() }
-                )
-            } else {
-                SettingsScreen(
-                    settings = settings,
-                    state = state,
-                    logs = logs,
-                    scrollState = settingsScroll,
-                    scrollToLogsTrigger = scrollToLogsTrigger,
-                    onUpdate = { vm.updateSettings(it) },
-                    onClearAetherCache = { vm.clearAetherCache() },
-                    onResetTorCache = { vm.resetTorCache() },
-                    onClearLogs = { vm.clearLogs() }
-                )
+            // Body
+            Box(modifier = Modifier.weight(1f)) {
+                if (isHomeTab) {
+                    HomeScreen(
+                        settings = settings,
+                        state = state,
+                        progress = progress,
+                        stats = stats,
+                        exitAddress = exitIp,
+                        errorMessage = errorMsg,
+                        connectedSinceMs = connectedSince,
+                        activeTunName = activeTun,
+                        onToggleConnect = { vm.toggleConnection() },
+                        onOpenLogs = {
+                            isHomeTab = false
+                            scrollToLogsTrigger++
+                        },
+                        onDismissError = { vm.dismissError() }
+                    )
+                } else {
+                    SettingsScreen(
+                        settings = settings,
+                        state = state,
+                        logs = logs,
+                        scrollState = settingsScroll,
+                        scrollToLogsTrigger = scrollToLogsTrigger,
+                        onUpdate = { vm.updateSettings(it) },
+                        onClearAetherCache = { vm.clearAetherCache() },
+                        onResetTorCache = { vm.resetTorCache() },
+                        onClearLogs = { vm.clearLogs() }
+                    )
+                }
             }
         }
     }
