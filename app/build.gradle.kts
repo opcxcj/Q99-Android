@@ -14,10 +14,10 @@ fun gradleProp(name: String, default: String): String =
 val keystorePropsFile = rootProject.file("keystore.properties")
 val hasReleaseKeystore = keystorePropsFile.exists()
 
-val appVersionName = gradleProp("q99VersionName", "1.2.4").removePrefix("v")
-val appVersionCode = gradleProp("q99VersionCode", "10204").toIntOrNull() ?: 10204
+val appVersionName = gradleProp("q99VersionName", "1.3.0").removePrefix("v")
+val appVersionCode = gradleProp("q99VersionCode", "10300").toIntOrNull() ?: 10300
 
-val aetherVersion = gradleProp("q99AetherVersion", "v2.4.0").replace("\"", "")
+val aetherVersion = gradleProp("q99AetherVersion", "v2.5.0").replace("\"", "")
 val torVersion = gradleProp("q99TorVersion", "0.4.9.17.1").replace("\"", "")
 val torBundleVersion = gradleProp("q99TorBundleVersion", "16.0.3").replace("\"", "")
 val hevVersion = gradleProp("q99HevVersion", "2.19.3").replace("\"", "")
