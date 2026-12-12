@@ -24,7 +24,7 @@ on:
         type: boolean
 
 env:
-  AETHER_VERSION: 'v2.4.0'
+  AETHER_VERSION: 'v2.5.0'
   TOR_AAR_VERSION: '0.4.9.18.1'
   TOR_EB_VERSION: '16.0.3'
   HEV_VERSION: '2.19.3'
