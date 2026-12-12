@@ -41,6 +41,8 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
     @Volatile private var uiVisible = true
     @Volatile private var running = false
 
+    private var accumulatedRx = 0L
+    private var accumulatedTx = 0L
     private var baseTx = 0L
     private var baseRx = 0L
     private var prevTx = 0L
@@ -62,8 +64,58 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
 
     fun start(activeSocksPort: Int) {
         stop()
+        startInternal(activeSocksPort)
+    }
+
+    fun pauseForReconnect() {
+        if (baselineSet) {
+            accumulatedRx += (prevRx - baseRx).coerceAtLeast(0L)
+            accumulatedTx += (prevTx - baseTx).coerceAtLeast(0L)
+            baseRx = prevRx
+            baseTx = prevTx
+        }
+
+        running = false
+        loopJob?.cancel()
+        ipJob?.cancel()
+        loopJob = null
+        ipJob = null
+        pingInFlight = false
+        lastPingMs = null
+        baselineSet = false
+        _stats.value = TrafficStats(0.0, 0.0, accumulatedRx, accumulatedTx, null)
+        _exitAddress.value = null
+    }
+
+    fun resumeAfterReconnect(activeSocksPort: Int) {
+        startInternal(activeSocksPort)
+    }
+
+    fun stop() {
+        running = false
+        loopJob?.cancel()
+        ipJob?.cancel()
+        loopJob = null
+        ipJob = null
+        pingInFlight = false
+        lastPingMs = null
+        accumulatedRx = 0L
+        accumulatedTx = 0L
+        baseRx = 0L
+        baseTx = 0L
+        prevRx = 0L
+        prevTx = 0L
+        baselineSet = false
+        _stats.value = TrafficStats()
+        _exitAddress.value = null
+    }
+
+    private fun startInternal(activeSocksPort: Int) {
+        loopJob?.cancel()
+        ipJob?.cancel()
         socksPort = activeSocksPort
         running = true
+        pingInFlight = false
         lastPingMs = null
         baselineSet = false
         _exitAddress.value = "Resolving IP..."
@@ -75,18 +127,6 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
             delay(1200)
             fetchExitAddress()
         }
-    }
-
-    fun stop() {
-        running = false
-        loopJob?.cancel()
-        ipJob?.cancel()
-        loopJob = null
-        ipJob = null
-        lastPingMs = null
-        baselineSet = false
-        _stats.value = TrafficStats()
-        _exitAddress.value = null
     }
 
     private fun startLoop() {
@@ -103,8 +143,8 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
 
                     var downSpeed = 0.0
                     var upSpeed = 0.0
-                    var totalRx = 0L
-                    var totalTx = 0L
+                    var totalRx = accumulatedRx
+                    var totalTx = accumulatedTx
 
                     if (raw != null && raw.size >= 4) {
                         val tx = raw[1]
@@ -120,8 +160,8 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
                             downSpeed = (rx - prevRx).coerceAtLeast(0L).toDouble()
                             prevTx = tx
                             prevRx = rx
-                            totalTx = (tx - baseTx).coerceAtLeast(0L)
-                            totalRx = (rx - baseRx).coerceAtLeast(0L)
+                            totalTx = accumulatedTx + (tx - baseTx).coerceAtLeast(0L)
+                            totalRx = accumulatedRx + (rx - baseRx).coerceAtLeast(0L)
                         }
                     }
 
