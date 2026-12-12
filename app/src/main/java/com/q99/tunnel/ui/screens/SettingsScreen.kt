@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -67,9 +68,17 @@ import com.q99.tunnel.ui.theme.Q99Theme
 import com.q99.tunnel.ui.theme.TexturedThemeBackground
 import com.q99.tunnel.ui.theme.paletteFor
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.width
 
 private data class CountryOption(val code: String, val label: String)
+
+private val GoolNat64Countries = listOf(
+    CountryOption("", "Auto (NL / GB / FI / US)"),
+    CountryOption("NL", "NL — Netherlands"),
+    CountryOption("GB", "GB — United Kingdom"),
+    CountryOption("FI", "FI — Finland"),
+    CountryOption("US", "US — United States"),
+    CountryOption("off", "Off (Disable NAT64)")
+)
 
 private val PsiphonCountries = listOf(
     CountryOption("", "Auto (Best)"),
@@ -505,8 +514,24 @@ fun SettingsScreen(
             }
 
             Column {
-                SectionHeader("Psiphon & Official Tor Options")
+                SectionHeader("Exit Locations, Psiphon & Tor")
                 Q99Card {
+                    val usesAether = settings.mode != CoreMode.TorOnly && settings.mode != CoreMode.TorThenPsiphon
+                    val isGool = settings.aetherProto == AetherProtocol.Gool || settings.aetherProto == AetherProtocol.GoolH2
+                    if (usesAether && isGool) {
+                        val selectedNat64 = GoolNat64Countries.find { it.code.equals(settings.goolNat64, ignoreCase = true) }
+                            ?: GoolNat64Countries.first()
+                        Q99Dropdown(
+                            label = "Gool (WARP on WARP) Exit Country (--nat64)",
+                            items = GoolNat64Countries,
+                            selectedItem = selectedNat64,
+                            itemLabel = { it.label },
+                            enabled = unlocked,
+                            onSelected = { opt -> onUpdate { it.copy(goolNat64 = opt.code) } }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+
                     val selectedPsCountry = PsiphonCountries.find { it.code.equals(settings.psiphonRegion, ignoreCase = true) }
                         ?: PsiphonCountries.first()
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
