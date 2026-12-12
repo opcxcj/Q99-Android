@@ -65,7 +65,21 @@ object AetherRunner {
                     args.add("--h2")
                 }
                 AetherProtocol.WireGuard -> args.add("--wg")
-                AetherProtocol.Gool -> args.add("--gool")
+                AetherProtocol.Gool -> {
+                    args.add("--gool")
+                    if (cfg.goolNat64.isNotBlank()) {
+                        args.add("--nat64")
+                        args.add(cfg.goolNat64.trim())
+                    }
+                }
+                AetherProtocol.GoolH2 -> {
+                    args.add("--gool")
+                    args.add("--h2")
+                    if (cfg.goolNat64.isNotBlank()) {
+                        args.add("--nat64")
+                        args.add(cfg.goolNat64.trim())
+                    }
+                }
                 AetherProtocol.GoolClassic -> args.add("--gool-classic")
                 AetherProtocol.NestedMasque -> args.add("--mim")
                 AetherProtocol.NestedMasqueH2 -> {
@@ -202,7 +216,7 @@ object AetherRunner {
             if (cfg.mode == CoreMode.TorThenPsiphon) {
                 "Starting Psiphon core (upstream: Tor)..."
             } else {
-                "Starting Aether v2.4+ core..."
+                "Starting Aether v2.5+ core..."
             }
         )
 
