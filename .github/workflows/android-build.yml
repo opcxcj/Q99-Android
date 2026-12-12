@@ -13,9 +13,9 @@ on:
           - debug
           - both
       release_tag:
-        description: 'App version / Release tag (e.g. v1.2.4)'
+        description: 'App version'
         required: true
-        default: 'v1.2.4'
+        default: 'v1.3.0'
         type: string
       publish_release:
         description: 'Publish signed Release APKs to GitHub Releases?'
