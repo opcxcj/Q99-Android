@@ -16,8 +16,9 @@ enum class AetherProtocol(val label: String) {
     MasqueH3("MASQUE (HTTP/3)"),
     MasqueH2("MASQUE (HTTP/2)"),
     WireGuard("WireGuard"),
-    Gool("Gool (WG over MASQUE)"),
-    GoolClassic("Gool Classic (WG in WG)"),
+    Gool("Gool — WARP on WARP (H3)"),
+    GoolH2("Gool — WARP on WARP (H2)"),
+    GoolClassic("Gool Classic — WARP in WARP (WG in WG)"),
     NestedMasque("Nested MASQUE (MIM H3)"),
     NestedMasqueH2("Nested MASQUE (MIM H2)")
 }
@@ -87,6 +88,7 @@ data class Q99Settings(
     val scanMode: String = "balanced",
     val ipMode: IpScanMode = IpScanMode.IPv4,
     val noizeProfile: String = "auto",
+    val goolNat64: String = "", // "" (auto) | NL | GB | FI | US | off
     val quickReconnect: Boolean = true,
 
     // Fragmentation & QUIC / Probes
@@ -193,10 +195,20 @@ data class Q99Settings(
         AetherProtocol.MasqueH3 -> "Aether (MASQUE H3)"
         AetherProtocol.MasqueH2 -> "Aether (MASQUE H2)"
         AetherProtocol.WireGuard -> "Aether (WireGuard)"
-        AetherProtocol.Gool -> "Aether (Gool)"
+        AetherProtocol.Gool -> formatGoolLabel("H3")
+        AetherProtocol.GoolH2 -> formatGoolLabel("H2")
         AetherProtocol.GoolClassic -> "Aether (Gool Classic)"
         AetherProtocol.NestedMasque -> "Aether (MIM H3)"
         AetherProtocol.NestedMasqueH2 -> "Aether (MIM H2)"
+    }
+
+    private fun formatGoolLabel(transport: String): String {
+        val nat = goolNat64.trim()
+        return when {
+            nat.isBlank() -> "Aether (Gool $transport · WARP on WARP)"
+            nat.equals("off", ignoreCase = true) -> "Aether (Gool $transport · NAT64 Off)"
+            else -> "Aether (Gool $transport · ${nat.uppercase()})"
+        }
     }
 
     companion object {
