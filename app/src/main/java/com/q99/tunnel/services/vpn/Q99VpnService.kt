@@ -136,6 +136,7 @@ class Q99VpnService : VpnService() {
     private fun activateWatchdogFor(cfg: Q99Settings) {
         TunnelRuntime.orchestrator.markTunActive(
             onReconnecting = {
+                TunnelRuntime.statsMonitor.pauseForReconnect()
                 updateNotification("Reconnecting...", cfg.getActiveProfileTitle())
                 Q99TileService.requestUpdate(this@Q99VpnService)
             },
@@ -164,7 +165,7 @@ class Q99VpnService : VpnService() {
         val port = TunnelRuntime.orchestrator.activeSocksPort
         startTunBridge(reconnectCfg, port)
         activateWatchdogFor(reconnectCfg)
-        TunnelRuntime.statsMonitor.start(port)
+        TunnelRuntime.statsMonitor.resumeAfterReconnect(port)
         updateNotification("Connected", reconnectCfg.getActiveProfileTitle())
         Q99TileService.requestUpdate(this@Q99VpnService)
     }
