@@ -74,12 +74,18 @@ class TunnelOrchestrator(private val paths: AppPaths) {
 
         try {
             supervisor.cleanupRecordedOrphans()
-            val port = startCoresInternal(cfg, isAutoReconnect = false)
+            val port = startCoresInternal(
+                cfg = cfg,
+                isAutoReconnect = false,
+                preserveGatewayCache = cfg.quickReconnect
+            )
             activeSocksPort = port
             port
         } catch (t: Throwable) {
             closeActiveProbe()
             stopCoresOnly()
+            // در صورت شکست اتصال، کش گیت‌وی را پاک می‌کنیم تا تلاش بعدی با گیت‌وی خراب گیر نکند
+            ensureCacheClean(logAlways = false, preserveGatewayCache = false)
             setState(ConnectionState.Disconnected)
             reportProgress(0, if (t is CancellationException) "Connection cancelled." else "Failed to connect")
             throw t
@@ -108,11 +114,13 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         watchdogJob?.cancel()
         watchdogJob = null
         stopCoresOnly()
-        ensureCacheClean(logAlways = false)
+
+        val preserveCache = activeCfg?.quickReconnect == true
+        ensureCacheClean(logAlways = false, preserveGatewayCache = preserveCache)
         reportProgress(0, "Ready")
         if (_state.value != ConnectionState.Disconnected) {
             setState(ConnectionState.Disconnected)
-            log("Disconnected (gateway cache cleared).")
+            log(if (preserveCache) "Disconnected." else "Disconnected (gateway cache cleared).")
         }
     }
 
@@ -138,10 +146,14 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         }
     }
 
-    private suspend fun startCoresInternal(cfg: Q99Settings, isAutoReconnect: Boolean): Int {
+    private suspend fun startCoresInternal(
+        cfg: Q99Settings,
+        isAutoReconnect: Boolean,
+        preserveGatewayCache: Boolean
+    ): Int {
         reportProgress(8, "Checking cache & core binaries...")
         validateRequiredBinaries(cfg)
-        ensureCacheClean(logAlways = !isAutoReconnect)
+        ensureCacheClean(logAlways = !isAutoReconnect, preserveGatewayCache = preserveGatewayCache)
 
         return when (cfg.mode) {
             CoreMode.TorOnly -> {
@@ -313,8 +325,13 @@ class TunnelOrchestrator(private val paths: AppPaths) {
                 stopCoresOnly()
                 delay(waitMs)
                 if (userStopping) return
+                val preserveCache = attempt == 1 && cfg.quickReconnect
                 reportProgress(45, "Reconnecting (attempt $attempt/${retryDelays.size})...")
-                val port = startCoresInternal(cfg, isAutoReconnect = true)
+                val port = startCoresInternal(
+                    cfg = cfg,
+                    isAutoReconnect = true,
+                    preserveGatewayCache = preserveCache
+                )
                 activeSocksPort = port
                 onUnexpectedDrop(cfg)
                 return
@@ -370,9 +387,9 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         }
     }
 
-    private fun ensureCacheClean(logAlways: Boolean) {
+    private fun ensureCacheClean(logAlways: Boolean, preserveGatewayCache: Boolean) {
         cleanupRuntimeArtifacts()
-        val removed = clearGatewayCache(silent = true)
+        val removed = if (preserveGatewayCache) 0 else clearGatewayCache(silent = true)
         val remaining = paths.aetherDir.listFiles { _, name -> name.endsWith("-lastconn.toml") }?.size ?: 0
         if (logAlways || removed > 0) {
             log("Cache check: cleared $removed, remaining $remaining cached gateway file(s).")
