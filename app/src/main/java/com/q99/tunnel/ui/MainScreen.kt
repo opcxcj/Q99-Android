@@ -50,6 +50,7 @@ fun MainScreen(vm: TunnelViewModel) {
     val errorMsg by vm.errorMessage.collectAsState()
     val logs by vm.logs.collectAsState()
     val connectedSince by vm.connectedSinceMs.collectAsState()
+    val pausedElapsed by vm.pausedElapsedMs.collectAsState()
     val activeTun by vm.activeTunName.collectAsState()
 
     var isHomeTab by remember { mutableStateOf(true) }
@@ -177,8 +178,12 @@ fun MainScreen(vm: TunnelViewModel) {
                         exitAddress = exitIp,
                         errorMessage = errorMsg,
                         connectedSinceMs = connectedSince,
+                        pausedElapsedMs = pausedElapsed,
                         activeTunName = activeTun,
                         onToggleConnect = { vm.toggleConnection() },
+                        onPause = { vm.pauseConnection() },
+                        onResume = { vm.resumeConnection() },
+                        onDisconnect = { vm.disconnect() },
                         onOpenLogs = {
                             isHomeTab = false
                             scrollToLogsTrigger++
