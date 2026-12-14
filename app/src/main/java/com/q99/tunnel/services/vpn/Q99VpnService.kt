@@ -17,8 +17,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.q99.tunnel.MainActivity
 import com.q99.tunnel.R
+import com.q99.tunnel.models.ConnectionState
 import com.q99.tunnel.models.CoreMode
 import com.q99.tunnel.models.Q99Settings
+import com.q99.tunnel.models.TunnelMode
 import hev.htproxy.TProxyService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +41,10 @@ class Q99VpnService : VpnService() {
     private var connectJob: Job? = null
     private var tunInterface: ParcelFileDescriptor? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     @Volatile private var userStopRequested = false
+    @Volatile private var isPaused = false
+    @Volatile private var sessionCfg: Q99Settings? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -49,11 +54,22 @@ class Q99VpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-        if (action == ACTION_STOP) {
-            userStopRequested = true
-            setShouldStayConnected(false)
-            stopVpnAndService()
-            return START_NOT_STICKY
+        when (action) {
+            ACTION_STOP -> {
+                userStopRequested = true
+                isPaused = false
+                setShouldStayConnected(false)
+                stopVpnAndService()
+                return START_NOT_STICKY
+            }
+            ACTION_PAUSE -> {
+                handlePause()
+                return START_STICKY
+            }
+            ACTION_RESUME -> {
+                handleResume()
+                return START_STICKY
+            }
         }
 
         val isStickyRestart = intent == null
@@ -66,9 +82,15 @@ class Q99VpnService : VpnService() {
 
         if (action == ACTION_START || isAlwaysOn || isStickyRestart) {
             userStopRequested = false
+            isPaused = false
             setShouldStayConnected(true)
             val cfg = TunnelRuntime.settingsStore.load()
-            startForeground(NOTIFICATION_ID, buildNotification("Connecting...", cfg.getActiveProfileTitle()))
+            sessionCfg = cfg
+            TunnelRuntime.setActiveTunnelMode(TunnelMode.Vpn)
+            startForeground(
+                NOTIFICATION_ID,
+                buildNotification("Connecting...", cfg.getActiveProfileTitle(), isPaused = false)
+            )
             Q99TileService.requestUpdate(this)
             startVpn(cfg)
             return START_STICKY
@@ -83,6 +105,7 @@ class Q99VpnService : VpnService() {
 
     override fun onRevoke() {
         userStopRequested = true
+        isPaused = false
         setShouldStayConnected(false)
         TunnelRuntime.orchestrator.log("VPN permission revoked by system.")
         stopVpnAndService()
@@ -106,6 +129,15 @@ class Q99VpnService : VpnService() {
                     return@withLock
                 }
                 try {
+                    val upstream = cfg.getNormalizedUpstream()
+                    if ((upstream.contains("127.0.0.1") || upstream.contains("localhost", ignoreCase = true)) &&
+                        cfg.getBypassPackageList().isEmpty()
+                    ) {
+                        TunnelRuntime.orchestrator.log(
+                            "Warning: localhost upstream ($upstream) set without Bypass Apps — select the upstream app in Settings to avoid a VPN loop."
+                        )
+                    }
+
                     if (cfg.preConnectKillSwitch) {
                         startConnectingShield(cfg)
                     }
@@ -114,12 +146,13 @@ class Q99VpnService : VpnService() {
                         cleanupAndStopInternal()
                         return@withLock
                     }
+                    isPaused = false
                     startTunBridge(cfg, socksPort)
                     registerNetworkMonitor()
                     TunnelRuntime.setConnectedNow()
                     activateWatchdogFor(cfg)
-                    TunnelRuntime.statsMonitor.start(socksPort)
-                    updateNotification("Connected", cfg.getActiveProfileTitle())
+                    TunnelRuntime.statsMonitor.start(socksPort, isProxyMode = false)
+                    updateNotification("Connected", cfg.getActiveProfileTitle(), isPaused = false)
                     Q99TileService.requestUpdate(this@Q99VpnService)
                 } catch (_: CancellationException) {
                     cleanupAndStopInternal()
@@ -133,11 +166,71 @@ class Q99VpnService : VpnService() {
         }
     }
 
+    private fun handlePause() {
+        if (TunnelRuntime.orchestrator.state.value != ConnectionState.Connected) return
+        serviceScope.launch {
+            stateMutex.withLock {
+                if (userStopRequested || isPaused) return@withLock
+                if (TunnelRuntime.orchestrator.state.value != ConnectionState.Connected) return@withLock
+
+                isPaused = true
+                val cfg = sessionCfg ?: TunnelRuntime.settingsStore.load()
+                TunnelRuntime.pauseTimer()
+                TunnelRuntime.statsMonitor.pauseByUser()
+                unregisterNetworkMonitor()
+                stopTunOnly()
+                TunnelRuntime.orchestrator.setPaused()
+                updateNotification(
+                    "Paused",
+                    "${cfg.getActiveProfileTitle()} · Session preserved",
+                    isPaused = true
+                )
+                Q99TileService.requestUpdate(this@Q99VpnService)
+            }
+        }
+    }
+
+    private fun handleResume() {
+        serviceScope.launch {
+            stateMutex.withLock {
+                if (userStopRequested || !isPaused) return@withLock
+                val cfg = sessionCfg ?: TunnelRuntime.settingsStore.load()
+                if (TunnelRuntime.orchestrator.areCoresAlive(cfg)) {
+                    try {
+                        isPaused = false
+                        val port = TunnelRuntime.orchestrator.activeSocksPort
+                        startTunBridge(cfg, port)
+                        registerNetworkMonitor()
+                        TunnelRuntime.resumeTimer()
+                        TunnelRuntime.orchestrator.setResumed()
+                        TunnelRuntime.statsMonitor.resumeAfterPause(port, isProxyMode = false)
+                        updateNotification("Connected", cfg.getActiveProfileTitle(), isPaused = false)
+                        Q99TileService.requestUpdate(this@Q99VpnService)
+                    } catch (ex: Throwable) {
+                        TunnelRuntime.orchestrator.log("Fast resume failed (${ex.message}), reconnecting...")
+                        isPaused = false
+                        launchFullReconnect(cfg)
+                    }
+                } else {
+                    TunnelRuntime.orchestrator.log("Cores exited while paused, reconnecting...")
+                    isPaused = false
+                    launchFullReconnect(cfg)
+                }
+            }
+        }
+    }
+
+    private fun launchFullReconnect(cfg: Q99Settings) {
+        updateNotification("Connecting...", cfg.getActiveProfileTitle(), isPaused = false)
+        Q99TileService.requestUpdate(this)
+        serviceScope.launch { startVpn(cfg) }
+    }
+
     private fun activateWatchdogFor(cfg: Q99Settings) {
         TunnelRuntime.orchestrator.markTunActive(
             onReconnecting = {
                 TunnelRuntime.statsMonitor.pauseForReconnect()
-                updateNotification("Reconnecting...", cfg.getActiveProfileTitle())
+                updateNotification("Reconnecting...", cfg.getActiveProfileTitle(), isPaused = false)
                 Q99TileService.requestUpdate(this@Q99VpnService)
             },
             onUnexpectedDrop = { reconnectCfg ->
@@ -150,6 +243,7 @@ class Q99VpnService : VpnService() {
             onReconnectFailed = { reason ->
                 serviceScope.launch {
                     stateMutex.withLock {
+                        isPaused = false
                         setShouldStayConnected(false)
                         if (!userStopRequested) {
                             TunnelRuntime.setError(reason)
@@ -163,10 +257,23 @@ class Q99VpnService : VpnService() {
 
     private fun onTunnelReconnected(reconnectCfg: Q99Settings) {
         val port = TunnelRuntime.orchestrator.activeSocksPort
+        if (isPaused) {
+            activateWatchdogFor(reconnectCfg)
+            TunnelRuntime.orchestrator.setPaused()
+            updateNotification(
+                "Paused",
+                "${reconnectCfg.getActiveProfileTitle()} · Session preserved",
+                isPaused = true
+            )
+            Q99TileService.requestUpdate(this@Q99VpnService)
+            return
+        }
+
         startTunBridge(reconnectCfg, port)
+        registerNetworkMonitor()
         activateWatchdogFor(reconnectCfg)
-        TunnelRuntime.statsMonitor.resumeAfterReconnect(port)
-        updateNotification("Connected", reconnectCfg.getActiveProfileTitle())
+        TunnelRuntime.statsMonitor.resumeAfterReconnect(port, isProxyMode = false)
+        updateNotification("Connected", reconnectCfg.getActiveProfileTitle(), isPaused = false)
         Q99TileService.requestUpdate(this@Q99VpnService)
     }
 
@@ -245,6 +352,15 @@ class Q99VpnService : VpnService() {
             builder.addDisallowedApplication(packageName)
         } catch (ex: Exception) {
             TunnelRuntime.orchestrator.log("Warning: addDisallowedApplication failed: ${ex.message}")
+        }
+
+        for (pkg in cfg.getBypassPackageList()) {
+            if (pkg == packageName) continue
+            try {
+                builder.addDisallowedApplication(pkg)
+            } catch (ex: Exception) {
+                TunnelRuntime.orchestrator.log("Warning: bypass app '$pkg' failed: ${ex.message}")
+            }
         }
 
         return builder
@@ -392,11 +508,14 @@ class Q99VpnService : VpnService() {
     }
 
     private suspend fun cleanupAndStopInternal() = withContext(NonCancellable) {
+        isPaused = false
+        sessionCfg = null
         unregisterNetworkMonitor()
         TunnelRuntime.clearConnectedTimestamp()
         TunnelRuntime.statsMonitor.stop()
         stopTunOnly()
         TunnelRuntime.orchestrator.stopAll()
+        TunnelRuntime.setActiveTunnelMode(null)
         Q99TileService.requestUpdate(this@Q99VpnService)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -436,12 +555,12 @@ class Q99VpnService : VpnService() {
         }
     }
 
-    private fun updateNotification(status: String, profile: String) {
+    private fun updateNotification(status: String, profile: String, isPaused: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIFICATION_ID, buildNotification(status, profile))
+        nm.notify(NOTIFICATION_ID, buildNotification(status, profile, isPaused))
     }
 
-    private fun buildNotification(status: String, profile: String): Notification {
+    private fun buildNotification(status: String, profile: String, isPaused: Boolean): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
@@ -458,15 +577,34 @@ class Q99VpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_q99)
             .setContentTitle("Q99 — $status")
             .setContentText(profile)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
-            .addAction(0, "Disconnect", stopIntent)
-            .build()
+
+        if (isPaused) {
+            val resumeIntent = PendingIntent.getService(
+                this,
+                2,
+                Intent(this, Q99VpnService::class.java).apply { action = ACTION_RESUME },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Resume", resumeIntent)
+        } else if (status == "Connected") {
+            val pauseIntent = PendingIntent.getService(
+                this,
+                3,
+                Intent(this, Q99VpnService::class.java).apply { action = ACTION_PAUSE },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "Pause", pauseIntent)
+        }
+
+        builder.addAction(0, "Disconnect", stopIntent)
+        return builder.build()
     }
 
     companion object {
@@ -476,9 +614,21 @@ class Q99VpnService : VpnService() {
         private const val NOTIFICATION_ID = 9901
         const val ACTION_START = "com.q99.tunnel.ACTION_START"
         const val ACTION_STOP = "com.q99.tunnel.ACTION_STOP"
+        const val ACTION_PAUSE = "com.q99.tunnel.ACTION_PAUSE"
+        const val ACTION_RESUME = "com.q99.tunnel.ACTION_RESUME"
 
         fun start(context: Context) {
             val intent = Intent(context, Q99VpnService::class.java).apply { action = ACTION_START }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun pause(context: Context) {
+            val intent = Intent(context, Q99VpnService::class.java).apply { action = ACTION_PAUSE }
+            context.startService(intent)
+        }
+
+        fun resume(context: Context) {
+            val intent = Intent(context, Q99VpnService::class.java).apply { action = ACTION_RESUME }
             ContextCompat.startForegroundService(context, intent)
         }
 
