@@ -45,6 +45,7 @@ import com.q99.tunnel.models.ConnectionProgress
 import com.q99.tunnel.models.ConnectionState
 import com.q99.tunnel.models.Q99Settings
 import com.q99.tunnel.models.TrafficStats
+import com.q99.tunnel.models.TunnelMode
 import com.q99.tunnel.ui.components.Q99Button
 import com.q99.tunnel.ui.components.Q99Card
 import com.q99.tunnel.ui.theme.Q99Theme
@@ -60,8 +61,12 @@ fun HomeScreen(
     exitAddress: String?,
     errorMessage: String?,
     connectedSinceMs: Long?,
+    pausedElapsedMs: Long?,
     activeTunName: String,
     onToggleConnect: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onDisconnect: () -> Unit,
     onOpenLogs: () -> Unit,
     onDismissError: () -> Unit
 ) {
@@ -71,15 +76,19 @@ fun HomeScreen(
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(state, connectedSinceMs) {
-        while (state == ConnectionState.Connected && connectedSinceMs != null) {
+        if (state == ConnectionState.Connected && connectedSinceMs != null) {
             nowMs = System.currentTimeMillis()
-            delay(1000)
+            while (state == ConnectionState.Connected) {
+                nowMs = System.currentTimeMillis()
+                delay(1000)
+            }
         }
     }
 
     val ringColor = when (state) {
         ConnectionState.Disconnected -> c.accent
         ConnectionState.Connecting -> c.warning
+        ConnectionState.Paused -> c.warning
         ConnectionState.Reconnecting -> c.reconnecting
         ConnectionState.Connected -> c.connectedProgress
     }
@@ -90,13 +99,15 @@ fun HomeScreen(
         else -> "Guard: OFF"
     }
 
+    val proxyPort = Q99Settings.sanitizePort(settings.localProxyPort, 9940)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top Profile & Guard Summary Card
+        // Top Profile & Mode Summary Card
         Q99Card(padding = 14.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -109,9 +120,24 @@ fun HomeScreen(
                     color = c.textSecondary,
                     modifier = Modifier.weight(1f)
                 )
-                StatusChip("TUN: $activeTunName")
-                Spacer(Modifier.width(6.dp))
-                StatusChip(guardLabel)
+                if (settings.tunnelMode == TunnelMode.ProxyOnly) {
+                    StatusChip(
+                        text = "SOCKS/HTTP :$proxyPort",
+                        onClick = {
+                            val addr = "127.0.0.1:$proxyPort"
+                            clipboard.setText(AnnotatedString(addr))
+                            Toast.makeText(context, "Copied: $addr", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                    if (settings.proxyAllowLan) {
+                        Spacer(Modifier.width(6.dp))
+                        StatusChip("LAN")
+                    }
+                } else {
+                    StatusChip("TUN: $activeTunName")
+                    Spacer(Modifier.width(6.dp))
+                    StatusChip(guardLabel)
+                }
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -122,9 +148,19 @@ fun HomeScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (settings.upstreamProxy.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Upstream: ${settings.getNormalizedUpstream()}",
+                    fontSize = 10.5.sp,
+                    color = c.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        // Center Connection Ring + Progress + Timer + Exit IP
+        // Center Connection Ring + Pause/Resume + Progress + Timer + Exit IP
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -133,10 +169,10 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
-                modifier = Modifier.size(192.dp),
+                modifier = Modifier.size(186.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(188.dp)) {
+                Canvas(modifier = Modifier.size(182.dp)) {
                     val strokePx = 4.5.dp.toPx()
                     drawCircle(
                         color = c.track,
@@ -156,30 +192,39 @@ fun HomeScreen(
                 val circleBg = when (state) {
                     ConnectionState.Disconnected -> c.surface
                     ConnectionState.Connecting -> c.warningSoft
+                    ConnectionState.Paused -> c.warningSoft
                     ConnectionState.Reconnecting -> c.reconnectingSoft
                     ConnectionState.Connected -> c.connectedButtonBg
                 }
                 val circleBorder = when (state) {
                     ConnectionState.Disconnected -> c.border
                     ConnectionState.Connecting -> c.warning
+                    ConnectionState.Paused -> c.warning
                     ConnectionState.Reconnecting -> c.reconnecting
                     ConnectionState.Connected -> c.connectedProgress
                 }
                 val mainLabel = when (state) {
                     ConnectionState.Disconnected -> "CONNECT"
                     ConnectionState.Connecting -> "CANCEL"
-                    ConnectionState.Reconnecting -> "RETRY"
+                    ConnectionState.Paused -> "RESUME"
+                    ConnectionState.Reconnecting -> "CANCEL"
                     ConnectionState.Connected -> "ON"
                 }
                 val subLabel = when (state) {
-                    ConnectionState.Disconnected -> "Tap to start"
+                    ConnectionState.Disconnected -> if (settings.tunnelMode == TunnelMode.ProxyOnly) {
+                        "Tap to start proxy"
+                    } else {
+                        "Tap to start"
+                    }
                     ConnectionState.Connecting -> "Connecting..."
+                    ConnectionState.Paused -> "IP Preserved · Tap"
                     ConnectionState.Reconnecting -> "Reconnecting..."
                     ConnectionState.Connected -> "Tap to disconnect"
                 }
                 val mainColor = when (state) {
                     ConnectionState.Disconnected -> c.textPrimary
                     ConnectionState.Connecting -> c.warning
+                    ConnectionState.Paused -> c.warning
                     ConnectionState.Reconnecting -> c.reconnecting
                     ConnectionState.Connected -> c.connectedButtonFg
                 }
@@ -187,11 +232,13 @@ fun HomeScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(164.dp)
+                        .size(158.dp)
                         .clip(CircleShape)
                         .background(circleBg)
                         .border(1.dp, circleBorder, CircleShape)
-                        .clickable { onToggleConnect() },
+                        .clickable {
+                            if (state == ConnectionState.Paused) onResume() else onToggleConnect()
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -204,14 +251,56 @@ fun HomeScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = subLabel,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             color = subColor
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            if (state == ConnectionState.Connected || state == ConnectionState.Paused) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (state == ConnectionState.Connected) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(c.surfaceAlt)
+                                .border(1.dp, c.border, RoundedCornerShape(20.dp))
+                                .clickable(onClick = onPause)
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Pause (Keep IP)",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.textPrimary
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(c.dangerSoft)
+                                .border(1.dp, c.danger, RoundedCornerShape(20.dp))
+                                .clickable(onClick = onDisconnect)
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "Disconnect",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.danger
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
 
             Column(
                 modifier = Modifier.width(250.dp),
@@ -236,23 +325,32 @@ fun HomeScreen(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                if (state == ConnectionState.Connected && connectedSinceMs != null) {
-                    val elapsedSec = ((nowMs - connectedSinceMs).coerceAtLeast(0L)) / 1000L
+                val elapsedMs: Long? = when {
+                    state == ConnectionState.Connected && connectedSinceMs != null ->
+                        (nowMs - connectedSinceMs).coerceAtLeast(0L)
+                    state == ConnectionState.Paused && pausedElapsedMs != null ->
+                        pausedElapsedMs.coerceAtLeast(0L)
+                    else -> null
+                }
+
+                if (elapsedMs != null) {
+                    val elapsedSec = elapsedMs / 1000L
                     val h = elapsedSec / 3600
                     val m = (elapsedSec % 3600) / 60
                     val s = elapsedSec % 60
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        text = String.format(Locale.US, "%02d:%02d:%02d", h, m, s),
+                        text = String.format(Locale.US, "%02d:%02d:%02d", h, m, s) +
+                            if (state == ConnectionState.Paused) "  (PAUSED)" else "",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 14.5.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = c.textPrimary
+                        color = if (state == ConnectionState.Paused) c.warning else c.textPrimary
                     )
                 }
             }
 
-            if (state == ConnectionState.Connected && !exitAddress.isNullOrBlank()) {
+            if ((state == ConnectionState.Connected || state == ConnectionState.Paused) && !exitAddress.isNullOrBlank()) {
                 Spacer(Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
@@ -386,13 +484,14 @@ fun HomeScreen(
 }
 
 @Composable
-private fun StatusChip(text: String) {
+private fun StatusChip(text: String, onClick: (() -> Unit)? = null) {
     val c = Q99Theme.colors
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(c.surfaceAlt)
             .border(1.dp, c.border, RoundedCornerShape(6.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 7.dp, vertical = 3.dp)
     ) {
         Text(
