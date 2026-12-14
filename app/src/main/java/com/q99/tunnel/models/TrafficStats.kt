@@ -6,6 +6,7 @@ enum class ConnectionState {
     Disconnected,
     Connecting,
     Connected,
+    Paused,
     Reconnecting
 }
 
