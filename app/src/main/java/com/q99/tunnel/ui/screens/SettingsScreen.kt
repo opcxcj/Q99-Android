@@ -18,11 +18,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -57,6 +63,7 @@ import com.q99.tunnel.models.IpScanMode
 import com.q99.tunnel.models.PsiphonMode
 import com.q99.tunnel.models.Q99Settings
 import com.q99.tunnel.models.TorBridgeType
+import com.q99.tunnel.models.TunnelMode
 import com.q99.tunnel.ui.components.Q99Button
 import com.q99.tunnel.ui.components.Q99Card
 import com.q99.tunnel.ui.components.Q99Dropdown
@@ -67,9 +74,14 @@ import com.q99.tunnel.ui.components.SectionHeader
 import com.q99.tunnel.ui.theme.Q99Theme
 import com.q99.tunnel.ui.theme.TexturedThemeBackground
 import com.q99.tunnel.ui.theme.paletteFor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 private data class CountryOption(val code: String, val label: String)
+private data class InstalledAppEntry(val packageName: String, val label: String)
 
 private val GoolNat64Countries = listOf(
     CountryOption("", "Auto (NL / GB / FI / US)"),
@@ -142,6 +154,7 @@ fun SettingsScreen(
     val uriHandler = LocalUriHandler.current
     val unlocked = state == ConnectionState.Disconnected
 
+    var showBypassPicker by remember { mutableStateOf(false) }
     var ignoringBatteryOpt by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
     val lifecycleOwner = context as? LifecycleOwner
     DisposableEffect(lifecycleOwner) {
@@ -161,6 +174,17 @@ fun SettingsScreen(
             delay(80)
             scrollState.animateScrollTo(scrollState.maxValue)
         }
+    }
+
+    if (showBypassPicker) {
+        BypassAppsPickerDialog(
+            selectedPackages = settings.getBypassPackageList(),
+            onSave = { updatedList ->
+                onUpdate { it.copy(bypassPackages = updatedList.joinToString(", ")) }
+                showBypassPicker = false
+            },
+            onDismiss = { showBypassPicker = false }
+        )
     }
 
     Column(
@@ -297,22 +321,152 @@ fun SettingsScreen(
             }
         }
 
-        // Core & Connection Settings (locked when connected)
+        // Core & Connection Settings (locked when connected/paused)
         Column(
             modifier = Modifier.alpha(if (unlocked) 1f else 0.58f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column {
-                SectionHeader("Connection Mode")
+                SectionHeader("Connection & Tunnel Mode")
                 Q99Card {
                     Q99Dropdown(
-                        label = "Active Mode",
+                        label = "Core Mode",
                         items = CoreMode.entries,
                         selectedItem = settings.mode,
                         itemLabel = { it.label },
                         enabled = unlocked,
                         onSelected = { mode -> onUpdate { it.copy(mode = mode) } }
                     )
+                    Spacer(Modifier.height(10.dp))
+
+                    Q99Dropdown(
+                        label = "Tunnel Mode",
+                        items = TunnelMode.entries,
+                        selectedItem = settings.tunnelMode,
+                        itemLabel = { it.label },
+                        enabled = unlocked,
+                        onSelected = { tm -> onUpdate { it.copy(tunnelMode = tm) } }
+                    )
+
+                    if (settings.tunnelMode == TunnelMode.ProxyOnly) {
+                        Spacer(Modifier.height(10.dp))
+                        val sanitizedPort = Q99Settings.sanitizePort(settings.localProxyPort, 9940)
+                        val lanIp = remember(settings.proxyAllowLan) {
+                            if (settings.proxyAllowLan) getDeviceLanIpv4() else null
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Q99IntField(
+                                label = "Local Proxy Port (SOCKS5 & HTTP)",
+                                value = sanitizedPort,
+                                onValidInt = { n -> onUpdate { it.copy(localProxyPort = n.coerceIn(1024, 65535)) } },
+                                enabled = unlocked,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Q99Button(
+                                text = "Copy Address",
+                                onClick = {
+                                    val addr = "127.0.0.1:$sanitizedPort"
+                                    clipboard.setText(AnnotatedString(addr))
+                                    Toast.makeText(context, "Copied: $addr", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Q99SwitchRow(
+                            label = "Allow LAN / Hotspot Share (0.0.0.0)",
+                            checked = settings.proxyAllowLan,
+                            enabled = unlocked,
+                            onCheckedChange = { v -> onUpdate { it.copy(proxyAllowLan = v) } }
+                        )
+                        Text(
+                            text = buildString {
+                                append("Use 127.0.0.1:$sanitizedPort (SOCKS5 or HTTP) in another DNS/VPN app.")
+                                if (lanIp != null) append(" LAN: $lanIp:$sanitizedPort")
+                            },
+                            fontSize = 10.5.sp,
+                            color = c.textSecondary
+                        )
+                    }
+                }
+            }
+
+            Column {
+                SectionHeader("Upstream Proxy & Bypass Apps")
+                Q99Card {
+                    Q99TextField(
+                        label = "Upstream Proxy (for Aether, Tor & Psiphon)",
+                        value = settings.upstreamProxy,
+                        onValueChange = { v -> onUpdate { it.copy(upstreamProxy = v) } },
+                        enabled = unlocked
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Example: 127.0.0.1:1213, socks5://127.0.0.1:1213 or http://user:pass@host:port",
+                        fontSize = 10.5.sp,
+                        color = c.textSecondary
+                    )
+
+                    if (settings.tunnelMode == TunnelMode.Vpn) {
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = c.border, thickness = 1.dp)
+                        Spacer(Modifier.height(10.dp))
+
+                        val bypassList = settings.getBypassPackageList()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Bypass VPN Apps (${bypassList.size})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = c.textPrimary
+                                )
+                                Text(
+                                    text = if (bypassList.isEmpty()) {
+                                        "Exclude your external DNS/proxy app from Q99Tun to prevent loops."
+                                    } else {
+                                        bypassList.joinToString(", ")
+                                    },
+                                    fontSize = 10.5.sp,
+                                    color = c.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Q99Button(
+                                text = "Choose Apps",
+                                enabled = unlocked,
+                                onClick = { showBypassPicker = true }
+                            )
+                        }
+
+                        val normUpstream = settings.getNormalizedUpstream()
+                        if ((normUpstream.contains("127.0.0.1") || normUpstream.contains("localhost", ignoreCase = true)) &&
+                            bypassList.isEmpty()
+                        ) {
+                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(c.warningSoft)
+                                    .border(1.dp, c.warning, RoundedCornerShape(8.dp))
+                                    .padding(9.dp)
+                            ) {
+                                Text(
+                                    text = "Localhost upstream detected — tap 'Choose Apps' and select the app providing $normUpstream so it bypasses Q99Tun.",
+                                    fontSize = 10.5.sp,
+                                    color = c.warning
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -465,10 +619,9 @@ fun SettingsScreen(
                     }
 
                     Spacer(Modifier.height(8.dp))
-                    Q99Expander("Exit Location, Routing & Upstream") {
+                    Q99Expander("Exit Location & Routing Rules") {
                         Q99TextField("Exit Location (--exit-loc)", settings.exitLocation, { v -> onUpdate { it.copy(exitLocation = v) } }, unlocked)
                         Q99TextField("Tunnel DNS (--dns, e.g. 1.1.1.1)", settings.tunnelDns, { v -> onUpdate { it.copy(tunnelDns = v) } }, unlocked)
-                        Q99TextField("Upstream Proxy (--upstream)", settings.upstreamProxy, { v -> onUpdate { it.copy(upstreamProxy = v) } }, unlocked)
                         Q99TextField("Route Direct (--route-direct)", settings.routeDirect, { v -> onUpdate { it.copy(routeDirect = v) } }, unlocked)
                         Q99TextField("Route Block (--route-block)", settings.routeBlock, { v -> onUpdate { it.copy(routeBlock = v) } }, unlocked)
                     }
@@ -503,7 +656,7 @@ fun SettingsScreen(
                     }
 
                     Spacer(Modifier.height(8.dp))
-                    Q99Expander("Local SOCKS5 Ports (Advanced)") {
+                    Q99Expander("Internal Core SOCKS5 Ports (Advanced)") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Q99IntField("Aether", settings.aetherSocksPort, { n -> onUpdate { it.copy(aetherSocksPort = n.coerceIn(1024, 65535)) } }, unlocked, Modifier.weight(1f))
                             Q99IntField("Psiphon", settings.psiphonSocksPort, { n -> onUpdate { it.copy(psiphonSocksPort = n.coerceIn(1024, 65535)) } }, unlocked, Modifier.weight(1f))
@@ -595,6 +748,14 @@ fun SettingsScreen(
             Column {
                 SectionHeader("Security & Leak Protection")
                 Q99Card {
+                    if (settings.tunnelMode == TunnelMode.ProxyOnly) {
+                        Text(
+                            text = "Note: These rules apply to System VPN (TUN) mode.",
+                            fontSize = 10.5.sp,
+                            color = c.textSecondary,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
                     Q99SwitchRow(
                         label = "VPN DNS Leak Guard (Force Remote DNS)",
                         checked = settings.enableDnsLeakGuard,
@@ -647,7 +808,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Open-source Android VPN client for Aether, Tor, and Psiphon with TUN routing and DNS/IPv6 leak protection.",
+                    text = "Open-source Android VPN & Proxy client for Aether, Tor, and Psiphon with TUN routing and DNS/IPv6 leak protection.",
                     fontSize = 11.5.sp,
                     color = c.textSecondary
                 )
@@ -783,6 +944,191 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BypassAppsPickerDialog(
+    selectedPackages: List<String>,
+    onSave: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = Q99Theme.colors
+    val context = LocalContext.current
+    var apps by remember { mutableStateOf<List<InstalledAppEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var search by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(selectedPackages.toSet()) }
+    var manualPkg by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            loadLaunchableApps(context)
+        }
+        loading = false
+    }
+
+    val filtered = remember(apps, search, selected) {
+        val q = search.trim().lowercase()
+        apps.filter { q.isEmpty() || it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+            .sortedWith(compareByDescending<InstalledAppEntry> { it.packageName in selected }.thenBy { it.label.lowercase() })
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Q99Card(padding = 14.dp) {
+            Text(
+                text = "Bypass VPN Apps",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.textPrimary
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Selected apps connect directly (required for external DNS/proxy apps used as Upstream).",
+                fontSize = 10.5.sp,
+                color = c.textSecondary
+            )
+            Spacer(Modifier.height(10.dp))
+
+            Q99TextField(
+                label = "Search installed apps",
+                value = search,
+                onValueChange = { search = it }
+            )
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Q99TextField(
+                    label = "Add package manually",
+                    value = manualPkg,
+                    onValueChange = { manualPkg = it },
+                    modifier = Modifier.weight(1f)
+                )
+                Q99Button(
+                    text = "Add",
+                    enabled = manualPkg.trim().contains('.'),
+                    onClick = {
+                        val pkg = manualPkg.trim()
+                        if (pkg.isNotEmpty()) {
+                            selected = selected + pkg
+                            manualPkg = ""
+                        }
+                    }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 180.dp, max = 300.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(c.surfaceAlt)
+                    .border(1.dp, c.border, RoundedCornerShape(8.dp))
+            ) {
+                if (loading) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Text("Loading apps...", fontSize = 12.sp, color = c.textSecondary)
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                        items(filtered, key = { it.packageName }) { app ->
+                            val isChecked = app.packageName in selected
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selected = if (isChecked) selected - app.packageName else selected + app.packageName
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { checked ->
+                                        selected = if (checked) selected + app.packageName else selected - app.packageName
+                                    },
+                                    colors = CheckboxDefaults.colors(checkedColor = c.accent)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = c.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        fontSize = 10.sp,
+                                        color = c.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = c.border.copy(alpha = 0.45f), thickness = 0.5.dp)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Q99Button(
+                    text = "Clear (${selected.size})",
+                    onClick = { selected = emptySet() },
+                    modifier = Modifier.weight(1f)
+                )
+                Q99Button(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                Q99Button(
+                    text = "Save",
+                    primary = true,
+                    onClick = { onSave(selected.toList().sorted()) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+private fun loadLaunchableApps(context: Context): List<InstalledAppEntry> {
+    val pm = context.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val resolved = pm.queryIntentActivities(intent, 0)
+    return resolved
+        .mapNotNull { ri ->
+            val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
+            if (pkg == context.packageName) return@mapNotNull null
+            val label = ri.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+            InstalledAppEntry(pkg, label)
+        }
+        .distinctBy { it.packageName }
+        .sortedBy { it.label.lowercase() }
+}
+
+private fun getDeviceLanIpv4(): String? {
+    return try {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { addr -> addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress }
+            ?.hostAddress
+    } catch (_: Exception) {
+        null
     }
 }
 
