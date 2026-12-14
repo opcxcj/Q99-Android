@@ -7,6 +7,7 @@ import com.q99.tunnel.services.config.AppPaths
 import com.q99.tunnel.services.security.ProcessSupervisor
 import org.json.JSONObject
 import java.io.File
+import java.net.URI
 
 object TorRunner {
     data class StartResult(val process: Process, val torSocksPort: Int)
@@ -46,6 +47,8 @@ object TorRunner {
 
         if (upstreamSocksPort != null) {
             sb.appendLine("Socks5Proxy 127.0.0.1:$upstreamSocksPort")
+        } else {
+            appendExternalUpstream(sb, cfg.getNormalizedUpstream(), log)
         }
 
         if (cfg.mode != CoreMode.TorThenPsiphon && cfg.torExitCountry.isNotBlank()) {
@@ -71,6 +74,39 @@ object TorRunner {
             )
         )
         return StartResult(proc, torPort)
+    }
+
+    private fun appendExternalUpstream(sb: StringBuilder, upstream: String, log: (String) -> Unit) {
+        if (upstream.isBlank()) return
+        try {
+            val uri = URI(upstream)
+            val host = uri.host ?: return
+            val port = uri.port
+            if (port !in 1..65535) return
+            val formattedHost = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+            val scheme = uri.scheme?.lowercase() ?: "socks5"
+            val userInfo = uri.userInfo
+
+            if (scheme == "http" || scheme == "https") {
+                sb.appendLine("HTTPSProxy $formattedHost:$port")
+                if (!userInfo.isNullOrBlank()) {
+                    sb.appendLine("HTTPSProxyAuthenticator $userInfo")
+                }
+                log("Tor configured with HTTP upstream ($formattedHost:$port).")
+            } else {
+                sb.appendLine("Socks5Proxy $formattedHost:$port")
+                if (!userInfo.isNullOrBlank()) {
+                    val idx = userInfo.indexOf(':')
+                    val user = if (idx >= 0) userInfo.substring(0, idx) else userInfo
+                    val pass = if (idx >= 0) userInfo.substring(idx + 1) else ""
+                    if (user.isNotEmpty()) sb.appendLine("Socks5ProxyUsername $user")
+                    if (pass.isNotEmpty()) sb.appendLine("Socks5ProxyPassword $pass")
+                }
+                log("Tor configured with SOCKS5 upstream ($formattedHost:$port).")
+            }
+        } catch (ex: Exception) {
+            log("Warning: invalid upstream proxy '$upstream' (${ex.message}).")
+        }
     }
 
     fun clearStateDirectory(paths: AppPaths): Boolean {
