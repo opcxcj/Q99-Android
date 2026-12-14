@@ -170,7 +170,7 @@ object AetherRunner {
             }
         }
 
-        val effectiveUpstream = upstreamOverride?.takeIf { it.isNotBlank() } ?: cfg.upstreamProxy
+        val effectiveUpstream = upstreamOverride?.takeIf { it.isNotBlank() } ?: cfg.getNormalizedUpstream()
         addOpt(args, "--upstream", effectiveUpstream)
         addOpt(args, "--route-direct", cfg.routeDirect)
         addOpt(args, "--route-block", cfg.routeBlock)
