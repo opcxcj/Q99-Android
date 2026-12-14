@@ -23,7 +23,10 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-class StatsMonitor(private val isConnected: () -> Boolean) {
+class StatsMonitor(
+    private val isConnected: () -> Boolean,
+    private val proxyStatsProvider: () -> Pair<Long, Long>
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _stats = MutableStateFlow(TrafficStats())
@@ -36,6 +39,7 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
     private var ipJob: Job? = null
 
     @Volatile private var socksPort: Int = 1819
+    @Volatile private var proxyMode: Boolean = false
     @Volatile private var lastPingMs: Int? = null
     @Volatile private var pingInFlight = false
     @Volatile private var uiVisible = true
@@ -62,19 +66,30 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
         }
     }
 
-    fun start(activeSocksPort: Int) {
+    fun start(activeSocksPort: Int, isProxyMode: Boolean = false) {
         stop()
-        startInternal(activeSocksPort)
+        startInternal(activeSocksPort, isProxyMode, preserveExitIp = false)
+    }
+
+    fun pauseByUser() {
+        flushDeltaToAccumulated()
+        running = false
+        loopJob?.cancel()
+        ipJob?.cancel()
+        loopJob = null
+        ipJob = null
+        pingInFlight = false
+        lastPingMs = null
+        baselineSet = false
+        _stats.value = TrafficStats(0.0, 0.0, accumulatedRx, accumulatedTx, null)
+    }
+
+    fun resumeAfterPause(activeSocksPort: Int, isProxyMode: Boolean = false) {
+        startInternal(activeSocksPort, isProxyMode, preserveExitIp = true)
     }
 
     fun pauseForReconnect() {
-        if (baselineSet) {
-            accumulatedRx += (prevRx - baseRx).coerceAtLeast(0L)
-            accumulatedTx += (prevTx - baseTx).coerceAtLeast(0L)
-            baseRx = prevRx
-            baseTx = prevTx
-        }
-
+        flushDeltaToAccumulated()
         running = false
         loopJob?.cancel()
         ipJob?.cancel()
@@ -87,12 +102,13 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
         _exitAddress.value = null
     }
 
-    fun resumeAfterReconnect(activeSocksPort: Int) {
-        startInternal(activeSocksPort)
+    fun resumeAfterReconnect(activeSocksPort: Int, isProxyMode: Boolean = false) {
+        startInternal(activeSocksPort, isProxyMode, preserveExitIp = false)
     }
 
     fun stop() {
         running = false
+        proxyMode = false
         loopJob?.cancel()
         ipJob?.cancel()
         loopJob = null
@@ -110,22 +126,43 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
         _exitAddress.value = null
     }
 
-    private fun startInternal(activeSocksPort: Int) {
+    private fun flushDeltaToAccumulated() {
+        if (baselineSet) {
+            accumulatedRx += (prevRx - baseRx).coerceAtLeast(0L)
+            accumulatedTx += (prevTx - baseTx).coerceAtLeast(0L)
+            baseRx = prevRx
+            baseTx = prevTx
+        }
+    }
+
+    private fun startInternal(activeSocksPort: Int, isProxyMode: Boolean, preserveExitIp: Boolean) {
         loopJob?.cancel()
         ipJob?.cancel()
         socksPort = activeSocksPort
+        proxyMode = isProxyMode
         running = true
         pingInFlight = false
         lastPingMs = null
         baselineSet = false
-        _exitAddress.value = "Resolving IP..."
+
+        val existingIp = _exitAddress.value
+        val hasValidIp = preserveExitIp &&
+            !existingIp.isNullOrBlank() &&
+            existingIp != "Resolving IP..." &&
+            existingIp != "IP unavailable"
+
+        if (!hasValidIp) {
+            _exitAddress.value = "Resolving IP..."
+        }
 
         if (uiVisible) {
             startLoop()
         }
-        ipJob = scope.launch {
-            delay(1200)
-            fetchExitAddress()
+        if (!hasValidIp) {
+            ipJob = scope.launch {
+                delay(1200)
+                fetchExitAddress()
+            }
         }
     }
 
@@ -135,10 +172,15 @@ class StatsMonitor(private val isConnected: () -> Boolean) {
             var tick = 0
             while (isActive && running && uiVisible) {
                 if (isConnected()) {
-                    val raw = try {
-                        if (TProxyService.TProxyIsRunning()) TProxyService.TProxyGetStats() else null
-                    } catch (_: Throwable) {
-                        null
+                    val raw = if (proxyMode) {
+                        val (tx, rx) = proxyStatsProvider()
+                        longArrayOf(0L, tx, 0L, rx)
+                    } else {
+                        try {
+                            if (TProxyService.TProxyIsRunning()) TProxyService.TProxyGetStats() else null
+                        } catch (_: Throwable) {
+                            null
+                        }
                     }
 
                     var downSpeed = 0.0
