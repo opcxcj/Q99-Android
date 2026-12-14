@@ -40,6 +40,7 @@ class SettingsStore(context: Context) {
 
         return cfg.copy(
             goolNat64 = normalizedNat,
+            localProxyPort = Q99Settings.sanitizePort(cfg.localProxyPort, 9940),
             lastLightTheme = lightTheme,
             lastDarkTheme = darkTheme
         )
