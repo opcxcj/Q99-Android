@@ -61,6 +61,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
     @Volatile private var activeProbeSocket: Socket? = null
     @Volatile private var torBootstrapped: Boolean = false
     @Volatile private var userStopping: Boolean = false
+    @Volatile private var isPausedState: Boolean = false
     @Volatile var activeSocksPort: Int = 1819
         private set
 
@@ -68,6 +69,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
 
     suspend fun startCoresAndVerify(cfg: Q99Settings): Int = withContext(Dispatchers.IO) {
         userStopping = false
+        isPausedState = false
         activeCfg = cfg
         synchronized(logLock) { recentErrors.clear() }
         setState(ConnectionState.Connecting)
@@ -84,7 +86,6 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         } catch (t: Throwable) {
             closeActiveProbe()
             stopCoresOnly()
-            // در صورت شکست اتصال، کش گیت‌وی را پاک می‌کنیم تا تلاش بعدی با گیت‌وی خراب گیر نکند
             ensureCacheClean(logAlways = false, preserveGatewayCache = false)
             setState(ConnectionState.Disconnected)
             reportProgress(0, if (t is CancellationException) "Connection cancelled." else "Failed to connect")
@@ -93,23 +94,50 @@ class TunnelOrchestrator(private val paths: AppPaths) {
     }
 
     fun markTunActive(
+        stageText: String = "Verified & Protected",
+        logMessage: String = "Q99 tunnel verified and active (Q99Tun).",
         onReconnecting: () -> Unit,
         onUnexpectedDrop: suspend (Q99Settings) -> Unit,
         onReconnectFailed: suspend (String) -> Unit
     ) {
-        reportProgress(100, "Verified & Protected")
+        isPausedState = false
+        reportProgress(100, stageText)
         setState(ConnectionState.Connected)
-        log("Q99 tunnel verified and active (Q99Tun).")
+        log(logMessage)
         startWatchdog(onReconnecting, onUnexpectedDrop, onReconnectFailed)
+    }
+
+    fun setPaused() {
+        isPausedState = true
+        setState(ConnectionState.Paused)
+        reportProgress(100, "Paused · Core Standby")
+        log("Tunnel paused (cores kept alive to preserve exit IP).")
+    }
+
+    fun setResumed(stageText: String = "Verified & Protected") {
+        isPausedState = false
+        setState(ConnectionState.Connected)
+        reportProgress(100, stageText)
+        log("Tunnel resumed with preserved exit session.")
+    }
+
+    fun areCoresAlive(cfg: Q99Settings): Boolean {
+        val needAether = cfg.mode != CoreMode.TorOnly
+        val needTor = cfg.mode == CoreMode.TorOnly || cfg.mode == CoreMode.WarpThenTor || cfg.mode == CoreMode.TorThenPsiphon
+        val aetherOk = !needAether || supervisor.isRunning(activeAether)
+        val torOk = !needTor || supervisor.isRunning(activeTor)
+        return aetherOk && torOk
     }
 
     fun cancelOngoingProbes() {
         userStopping = true
+        isPausedState = false
         closeActiveProbe()
     }
 
     suspend fun stopAll() = withContext(Dispatchers.IO) {
         userStopping = true
+        isPausedState = false
         closeActiveProbe()
         watchdogJob?.cancel()
         watchdogJob = null
@@ -313,6 +341,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
         onReconnectFailed: suspend (String) -> Unit
     ) {
         if (userStopping) return
+        val wasPaused = isPausedState
         setState(ConnectionState.Reconnecting)
         reportProgress(35, "Connection lost, reconnecting...")
         onReconnecting()
@@ -333,6 +362,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
                     preserveGatewayCache = preserveCache
                 )
                 activeSocksPort = port
+                isPausedState = wasPaused
                 onUnexpectedDrop(cfg)
                 return
             } catch (c: CancellationException) {
@@ -557,7 +587,7 @@ class TunnelOrchestrator(private val paths: AppPaths) {
 
     private fun onAetherOutput(msg: String) {
         log("[aether] $msg")
-        if (userStopping) return
+        if (userStopping || isPausedState) return
         if (_state.value == ConnectionState.Connected &&
             (msg.contains("reconnecting", ignoreCase = true) || msg.contains("connection lost", ignoreCase = true))
         ) {
