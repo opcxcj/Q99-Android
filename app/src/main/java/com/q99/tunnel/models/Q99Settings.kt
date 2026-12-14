@@ -3,6 +3,12 @@ package com.q99.tunnel.models
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class TunnelMode(val label: String) {
+    Vpn("System VPN (TUN)"),
+    ProxyOnly("Proxy Only (SOCKS5 / HTTP)")
+}
+
+@Serializable
 enum class CoreMode(val label: String) {
     AetherOnly("Aether Only"),
     ChainedAetherFirst("Chained (Aether → Psiphon)"),
@@ -77,7 +83,13 @@ data class Q99Settings(
     val lastLightTheme: AppThemePreset = AppThemePreset.MossLight,
     val lastDarkTheme: AppThemePreset = AppThemePreset.AuroraField,
 
-    // Mode & Ports
+    // Tunnel Mode (VPN vs Proxy-Only) & Proxy Server Settings
+    val tunnelMode: TunnelMode = TunnelMode.Vpn,
+    val localProxyPort: Int = 9940,
+    val proxyAllowLan: Boolean = false,
+    val bypassPackages: String = "",
+
+    // Core Mode & Internal Ports
     val mode: CoreMode = CoreMode.AetherOnly,
     val aetherProto: AetherProtocol = AetherProtocol.MasqueH3,
     val aetherSocksPort: Int = 1819,
@@ -164,31 +176,49 @@ data class Q99Settings(
     // Security / Leak Guard
     val enableDnsLeakGuard: Boolean = true,
     val blockIpv6Traffic: Boolean = true,
-    val preConnectKillSwitch: Boolean = false,
+    val preConnectKillSwitch: Boolean = true,
     val bypassLan: Boolean = false
 ) {
-    fun getActiveProfileTitle(): String = when (mode) {
-        CoreMode.AetherOnly -> getAetherProtoLabel()
-        CoreMode.ChainedAetherFirst -> if (psiphonRegion.isBlank()) {
-            "Chained (Aether → Psiphon)"
-        } else {
-            "Aether → Psiphon (${psiphonRegion.trim().uppercase()})"
+    fun getNormalizedUpstream(): String {
+        val raw = upstreamProxy.trim()
+        if (raw.isEmpty()) return ""
+        return if (raw.contains("://")) raw else "socks5://$raw"
+    }
+
+    fun getProxyBindAddress(): String = if (proxyAllowLan) "0.0.0.0" else "127.0.0.1"
+
+    fun getBypassPackageList(): List<String> =
+        bypassPackages
+            .split(',', '\n', '\r', ';', ' ')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.contains('.') }
+            .distinct()
+
+    fun getActiveProfileTitle(): String {
+        val base = when (mode) {
+            CoreMode.AetherOnly -> getAetherProtoLabel()
+            CoreMode.ChainedAetherFirst -> if (psiphonRegion.isBlank()) {
+                "Chained (Aether → Psiphon)"
+            } else {
+                "Aether → Psiphon (${psiphonRegion.trim().uppercase()})"
+            }
+            CoreMode.TorOnly -> if (torExitCountry.isBlank()) {
+                "Tor (Official Core)"
+            } else {
+                "Tor (${torExitCountry.trim().uppercase()})"
+            }
+            CoreMode.WarpThenTor -> if (torExitCountry.isBlank()) {
+                "Aether → Tor"
+            } else {
+                "Aether → Tor (${torExitCountry.trim().uppercase()})"
+            }
+            CoreMode.TorThenPsiphon -> if (psiphonRegion.isBlank()) {
+                "Tor → Psiphon"
+            } else {
+                "Tor → Psiphon (${psiphonRegion.trim().uppercase()})"
+            }
         }
-        CoreMode.TorOnly -> if (torExitCountry.isBlank()) {
-            "Tor (Official Core)"
-        } else {
-            "Tor (${torExitCountry.trim().uppercase()})"
-        }
-        CoreMode.WarpThenTor -> if (torExitCountry.isBlank()) {
-            "Aether → Tor"
-        } else {
-            "Aether → Tor (${torExitCountry.trim().uppercase()})"
-        }
-        CoreMode.TorThenPsiphon -> if (psiphonRegion.isBlank()) {
-            "Tor → Psiphon"
-        } else {
-            "Tor → Psiphon (${psiphonRegion.trim().uppercase()})"
-        }
+        return if (tunnelMode == TunnelMode.ProxyOnly) "$base · Proxy" else base
     }
 
     private fun getAetherProtoLabel(): String = when (aetherProto) {
